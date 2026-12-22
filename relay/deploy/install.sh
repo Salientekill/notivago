@@ -18,6 +18,8 @@ UNIT=/etc/systemd/system/notivago-relay.service
 CADDY=/etc/caddy/Caddyfile
 MARK="# Managed by Notivago"
 BACKUP=/var/backups/notivago
+CADDY_KEY=/usr/share/keyrings/notivago-caddy.gpg
+CADDY_LIST=/etc/apt/sources.list.d/notivago-caddy.list
 
 say() { printf '%s=%s\n' "$1" "$2"; }
 stop() { say error "$1"; exit 1; }
@@ -25,6 +27,20 @@ stop() { say error "$1"; exit 1; }
 # Name of the program listening on a port, or nothing.
 on_port() { ss -ltnpH "sport = :$1" 2>/dev/null | sed -n 's/.*users:(("\([^"]*\)".*/\1/p' | head -1; }
 caddy_is_ours() { grep -qs -e "$MARK" -e '^# Notivago relay' "$CADDY"; }
+
+# Older systems do not carry Caddy: then it comes from its own makers.
+get_caddy() {
+    export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l NEEDRESTART_SUSPEND=1
+    apt-get update -qq || true
+    if ! apt-cache show caddy >/dev/null 2>&1; then
+        apt-get install -y -qq --no-install-recommends ca-certificates curl gnupg
+        curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/gpg.key | gpg --batch --yes --dearmor -o "$CADDY_KEY"
+        echo "deb [signed-by=$CADDY_KEY] https://dl.cloudsmith.io/public/caddy/stable/deb/debian any-version main" >"$CADDY_LIST"
+        chmod 644 "$CADDY_KEY" "$CADDY_LIST"
+        apt-get update -qq
+    fi
+    apt-get install -y -qq --no-install-recommends caddy
+}
 
 look() {
     [ "$(id -u)" = 0 ] || stop not_root
@@ -110,9 +126,12 @@ UNIT
     if ! command -v caddy >/dev/null; then
         # Masked, so that it cannot start with its default page on port 80.
         systemctl mask caddy >/dev/null 2>&1
-        export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l NEEDRESTART_SUSPEND=1
-        apt-get update -qq >/dev/null 2>&1 || true
-        apt-get install -y -qq --no-install-recommends caddy >"$BACKUP/apt.log" 2>&1 || { systemctl unmask caddy >/dev/null 2>&1; stop caddy_not_installed; }
+        if ! (get_caddy) >"$BACKUP/apt.log" 2>&1; then
+            systemctl unmask caddy >/dev/null 2>&1
+            say detail "$(grep -E '^(E|W):|curl:|gpg:' "$BACKUP/apt.log" | tail -1)"
+            stop caddy_not_installed
+        fi
+        command -v curl >/dev/null || apt-get install -y -qq --no-install-recommends curl >/dev/null 2>&1
         : >"$BACKUP/caddy-installed-by-notivago"
     fi
     TLS='issuer acme {
@@ -159,7 +178,7 @@ take_out() {
         rm -f "$CADDY"
         DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get purge -y -qq caddy >/dev/null 2>&1 || true
     fi
-    rm -rf "$BIN" "$ENV" "$UNIT" "$BACKUP"
+    rm -rf "$BIN" "$ENV" "$UNIT" "$BACKUP" "$CADDY_KEY" "$CADDY_LIST"
     systemctl daemon-reload
     say removed yes
 }

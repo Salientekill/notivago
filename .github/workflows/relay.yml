@@ -9,7 +9,11 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     defaults:
       run:
@@ -31,7 +35,8 @@ jobs:
           run() { sudo NOTIVAGO_TEST=1 NOTIVAGO_BIN=/tmp/relay-new sh deploy/install.sh "$@"; }
           run check relay.test | tee /tmp/look; grep -qx ready=yes /tmp/look; grep -qx installed=no /tmp/look
           test ! -e /etc/notivago-relay.env
-          run install relay.test > /tmp/first; sed 's/#.*/#.../' /tmp/first
+          run install relay.test > /tmp/first || failed=1; sed 's/#.*/#.../' /tmp/first
+          if [ -n "${failed:-}" ]; then sudo tail -20 /var/backups/notivago/apt.log; sudo journalctl -u caddy -u notivago-relay -n 30 --no-pager -o cat; exit 1; fi
           code=$(sed -n 's/^connect=//p' /tmp/first); url=${code%#*}; token=${code#*#}
           topic=nv00000000000000000000000000000000
           test "$(curl -sk -o /dev/null -w '%{http_code}' "$url/$topic/json?poll=1")" = 401
@@ -40,7 +45,8 @@ jobs:
           test "$(run install relay.test | sed -n 's/^connect=//p')" = "$code"   # an update keeps the token
           run remove
           test ! -e /etc/notivago-relay.env && test ! -e /usr/local/bin/notivago-relay && ! command -v caddy
-      - uses: actions/upload-artifact@v4
+      - if: matrix.os == 'ubuntu-22.04'
+        uses: actions/upload-artifact@v4
         with:
           name: notivago-relay-linux-x64
           path: |
