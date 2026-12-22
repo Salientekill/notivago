@@ -1,19 +1,33 @@
 name: CI
 on:
   push:
-    branches: [main]
+    branches: [main, linux-experimental]
   pull_request:
 permissions:
   contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   test:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev patchelf
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
       - run: npm ci
       - run: npm test
       - run: npm run build
@@ -21,3 +35,25 @@ jobs:
         working-directory: src-tauri
       - run: cargo clippy --locked --all-targets -- -D warnings
         working-directory: src-tauri
+      - name: Start the app on a virtual screen
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y xvfb dbus-x11 imagemagick
+          npx tauri build --debug --no-bundle
+          cat > /tmp/smoke.sh <<'SH'
+          app=src-tauri/target/debug/notivago
+          $app & first=$!
+          sleep 8
+          $app || true   # a second copy only shows the panel
+          sleep 4
+          import -window root panel.png
+          kill -0 $first
+          kill $first
+          SH
+          xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- bash -e /tmp/smoke.sh
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux' && !cancelled()
+        with:
+          name: linux-panel
+          path: panel.png
+          if-no-files-found: ignore

@@ -37,10 +37,10 @@ fn parse(scheme: &str) -> Result<GUID, String> {
 }
 
 /// The lid setting of the Windows power plans.
-#[derive(Clone, Copy)]
-pub struct WinPower;
+#[derive(Default)]
+pub struct SystemPower;
 
-impl PowerConfig for WinPower {
+impl PowerConfig for SystemPower {
     fn active_scheme(&self) -> Result<String, String> {
         let mut guid = std::ptr::null_mut();
         check(unsafe { PowerGetActiveScheme(None, &mut guid) })?;
@@ -185,21 +185,21 @@ mod tests {
     // Read-only on purpose: tests never change the real power settings.
     #[test]
     fn reads_the_lid_setting_of_the_active_plan() {
-        let scheme = WinPower.active_scheme().unwrap();
-        let (ac, dc) = WinPower.read_lid(&scheme).unwrap();
+        let scheme = SystemPower.active_scheme().unwrap();
+        let (ac, dc) = SystemPower.read_lid(&scheme).unwrap();
         assert!(ac <= 3 && dc <= 3, "{ac} {dc}");
     }
 
     #[test]
     fn knows_which_plans_exist() {
-        let active = WinPower.active_scheme().unwrap();
-        assert_eq!(WinPower.scheme_exists(&active), Ok(true));
-        assert_eq!(WinPower.scheme_exists("00000000-0000-0000-0000-000000000001"), Ok(false));
+        let active = SystemPower.active_scheme().unwrap();
+        assert_eq!(SystemPower.scheme_exists(&active), Ok(true));
+        assert_eq!(SystemPower.scheme_exists("00000000-0000-0000-0000-000000000001"), Ok(false));
     }
 
     #[test]
     fn a_bad_plan_id_is_an_error() {
-        assert!(WinPower.read_lid("nonsense").is_err());
+        assert!(SystemPower.read_lid("nonsense").is_err());
     }
 
     #[test]

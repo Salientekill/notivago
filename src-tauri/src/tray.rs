@@ -8,8 +8,6 @@ use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, PhysicalPosition};
-use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_3;
-use windows::core::Interface;
 
 const PANEL: &str = "panel";
 const TRAY: &str = "main";
@@ -110,19 +108,5 @@ pub fn rest(app: &AppHandle, asleep: bool) {
     let Some(panel) = app.get_webview_window(PANEL) else {
         return;
     };
-    let _ = panel.with_webview(move |webview| unsafe {
-        let controller = webview.controller();
-        let core = controller.CoreWebView2().and_then(|c| c.cast::<ICoreWebView2_3>());
-        if asleep {
-            let _ = controller.SetIsVisible(false);
-            if let Ok(core) = core {
-                let _ = core.TrySuspend(None);
-            }
-        } else {
-            if let Ok(core) = core {
-                let _ = core.Resume();
-            }
-            let _ = controller.SetIsVisible(true);
-        }
-    });
+    crate::sys::webview::rest(&panel, asleep);
 }

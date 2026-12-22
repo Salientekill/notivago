@@ -4,11 +4,9 @@ use nvml_wrapper::Nvml;
 use nvml_wrapper::enum_wrappers::device::TemperatureSensor;
 use serde::Serialize;
 use sysinfo::System;
-use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
-use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
-use windows::core::HSTRING;
 
-use crate::win::thermal::ThermalZone;
+use crate::sys::info::{battery, load_nvml, system_disk};
+use crate::sys::thermal::ThermalZone;
 
 /// `None` means the reading is unavailable, never zero.
 #[derive(Serialize, Clone, Default, Debug)]
@@ -37,7 +35,7 @@ impl Collector {
     pub fn new() -> Self {
         Self {
             system: System::new().ok(),
-            nvml: Nvml::init().ok(),
+            nvml: load_nvml(),
             zone: ThermalZone::open(),
             zone_filter: ZoneFilter::new(),
             cpu_ready: false,
@@ -72,25 +70,6 @@ impl Collector {
             on_ac,
         }
     }
-}
-
-fn system_disk() -> Option<(u64, u64)> {
-    let drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
-    let (mut total, mut free) = (0, 0);
-    unsafe {
-        GetDiskFreeSpaceExW(&HSTRING::from(format!("{drive}\\")), None, Some(&mut total), Some(&mut free))
-    }
-    .ok()?;
-    Some((total - free, total))
-}
-
-fn battery() -> (Option<u8>, bool) {
-    let mut status = SYSTEM_POWER_STATUS::default();
-    if unsafe { GetSystemPowerStatus(&mut status) }.is_err() {
-        return (None, false);
-    }
-    let percent = Some(status.BatteryLifePercent).filter(|p| *p <= 100);
-    (percent, status.ACLineStatus == 1)
 }
 
 /// Many laptops expose a thermal zone that never changes. A sensor is trusted

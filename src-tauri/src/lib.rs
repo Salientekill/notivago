@@ -4,7 +4,13 @@ mod metrics;
 mod ports;
 mod session;
 mod tray;
-mod win;
+
+#[cfg(windows)]
+#[path = "win/mod.rs"]
+mod sys;
+#[cfg(target_os = "linux")]
+#[path = "linux/mod.rs"]
+mod sys;
 
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -13,19 +19,18 @@ use std::time::Duration;
 use serde::Serialize;
 use tauri::webview::PageLoadEvent;
 use tauri::{AppHandle, Manager, RunEvent, State, WindowEvent};
-use windows::Win32::System::SystemInformation::GetTickCount64;
 
 use controller::{Controller, Keep, Notice, Platform};
 use lid::LidManager;
 use metrics::{Collector, Metrics};
 use ports::PortEntry;
 use session::{KeepFor, Readings};
-use win::events::{self, SysEvent};
-use win::power::{AwakeLock, WinPower, run_lid_action};
+use sys::events::{self, SysEvent};
+use sys::power::{AwakeLock, SystemPower, run_lid_action};
 
-struct WinPlatform;
+struct SystemPlatform;
 
-impl Platform for WinPlatform {
+impl Platform for SystemPlatform {
     type Lock = AwakeLock;
     fn screen_lock(&self) -> Result<AwakeLock, String> {
         AwakeLock::screen()
@@ -36,14 +41,14 @@ impl Platform for WinPlatform {
 }
 
 struct App {
-    controller: Mutex<Controller<WinPower, WinPlatform>>,
+    controller: Mutex<Controller<SystemPower, SystemPlatform>>,
     metrics: Mutex<Metrics>,
     wake: Mutex<Sender<()>>,
 }
 
 impl App {
     /// A panic elsewhere must not stop us from restoring the lid setting.
-    fn controller(&self) -> MutexGuard<'_, Controller<WinPower, WinPlatform>> {
+    fn controller(&self) -> MutexGuard<'_, Controller<SystemPower, SystemPlatform>> {
         self.controller.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -68,7 +73,7 @@ struct AppState {
 
 /// Seconds since boot, counting time asleep.
 fn now() -> u64 {
-    unsafe { GetTickCount64() * clock_speed() / 1000 }
+    sys::info::uptime_ms() * clock_speed() / 1000
 }
 
 /// Development builds can run the clock faster to try the time limits out.
@@ -181,7 +186,7 @@ pub fn run() {
             let backup = app.path().app_data_dir()?.join("lid-backup.json");
             let (wake, wakes) = channel();
             app.manage(App {
-                controller: Mutex::new(Controller::new(LidManager::new(WinPower, backup), WinPlatform)),
+                controller: Mutex::new(Controller::new(LidManager::new(SystemPower::default(), backup), SystemPlatform)),
                 metrics: Mutex::default(),
                 wake: Mutex::new(wake),
             });
