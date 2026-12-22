@@ -100,4 +100,14 @@ dialog h2 { font-size: 14px; margin-bottom: 8px; }
 .process { overflow-wrap: anywhere; margin-bottom: 4px; }
 .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 .danger { color: var(--danger); border-color: var(--danger); }
+button.language { display: grid; place-items: center; height: 28px; }
+.language .icon { width: 16px; height: 16px; }
+.settings[open] { display: grid; gap: 12px; }
+.settings header { justify-content: space-between; }
+.settings header h2 { margin: 0; }
+.row { display: flex; align-items: center; gap: 10px; justify-content: space-between; }
+.card.row { padding: 10px 12px; cursor: pointer; }
+.phone { display: grid; gap: 10px; justify-items: stretch; }
+.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; padding: 7px 12px; }
+.qr { width: 100%; max-width: 240px; justify-self: center; background: #fff; border-radius: 8px; fill: #0c1030; shape-rendering: crispEdges; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

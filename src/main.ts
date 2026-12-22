@@ -2,6 +2,7 @@ import * as api from "./api";
 import { el, icon, setText, svg } from "./dom";
 import { formatPercent, formatRemaining, formatTemp, formatUsage, heatLevel } from "./format";
 import { type Key, type Language, pickLanguage, setLanguage, t } from "./i18n";
+import { settingsDialog } from "./settings";
 import { type PortGroup, filterGroups, groupPorts } from "./ports";
 
 const REFRESH_MS = 2000;
@@ -247,8 +248,13 @@ function render(): void {
     void refresh();
   });
 
+  const settings = settingsDialog();
+  const openSettings = el("button", { type: "button", className: "language", title: t("settings") }, icon("settings"));
+  openSettings.setAttribute("aria-label", t("settings"));
+  openSettings.addEventListener("click", () => settings.open());
+
   document.querySelector("#app")!.replaceChildren(
-    el("header", {}, el("img", { className: "logo", src: "/logo.png", alt: "" }), el("h1", {}, "Notivago"), switchLanguage),
+    el("header", {}, el("img", { className: "logo", src: "/logo.png", alt: "" }), el("h1", {}, "Notivago"), openSettings, switchLanguage),
     notice,
     error,
     el("section", { className: "gauges" }, cpu.node, gpu.node),
@@ -256,6 +262,7 @@ function render(): void {
     el("section", { className: "modes" }, screen.node, lid.node, lidWarning, heatWarning, lidUnknown),
     el("section", { className: "ports" }, el("h2", {}, t("ports")), el("label", { className: "search" }, icon("search"), search), empty, own, systemBox),
     dialog,
+    settings.node,
   );
 }
 

@@ -22,6 +22,8 @@ const ICONS = {
   lid: "M5 11 19 6M3 17h18M5 17v-6M19 17v-3",
   search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14M16 16l4 4",
   close: "M6 6l12 12M18 6 6 18",
+  settings: "M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5",
+  phone: "M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1M11 18h2",
 };
 
 export function icon(name: keyof typeof ICONS): SVGElement {

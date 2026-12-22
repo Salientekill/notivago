@@ -28,6 +28,10 @@ struct Event {
 
 impl Relay {
     pub fn new(server: &str) -> Self {
+        // Deprecated for lacking post-quantum key exchange. The messages are
+        // sealed before TLS with a key that only travels in the QR code, so
+        // this adds no exposure, and it avoids building a second C library.
+        #[allow(deprecated)]
         let crypto = Arc::new(rustls::crypto::ring::default_provider());
         let tls = TlsConfig::builder().unversioned_rustls_crypto_provider(crypto).build();
         let agent = Agent::config_builder()

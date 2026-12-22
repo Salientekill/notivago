@@ -45,6 +45,20 @@ export interface PortEntry {
   protected: boolean;
 }
 
+export interface Settings {
+  autostart: boolean;
+  phone: { paired: string | null; pairing: number | null };
+}
+
+export interface PairingCode {
+  size: number;
+  path: string;
+}
+
+export const getSettings = () => invoke<Settings>("get_settings");
+export const setAutostart = (on: boolean) => invoke<void>("set_autostart", { on });
+export const startPairing = () => invoke<PairingCode>("start_pairing");
+export const unpair = () => invoke<void>("unpair");
 export const getState = () => invoke<AppState>("get_state");
 export const setScreen = (keep: KeepFor | null) => invoke<void>("set_screen", { keep });
 export const setLid = (keep: KeepFor | null) => invoke<void>("set_lid", { keep });

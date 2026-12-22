@@ -133,6 +133,10 @@ impl<P: PowerConfig, F: Platform> Controller<P, F> {
         self.lid_closed.is_some()
     }
 
+    pub fn lid_closed(&self) -> Option<bool> {
+        self.lid_closed
+    }
+
     pub fn set_lid_closed(&mut self, closed: bool) {
         self.lid_closed = Some(closed);
         if !closed {

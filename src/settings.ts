@@ -1,0 +1,92 @@
+import * as api from "./api";
+import { el, icon, setText, svg } from "./dom";
+import { formatRemaining } from "./format";
+import { t } from "./i18n";
+
+const REFRESH_MS = 1000;
+
+/** The settings window: start with the computer, and the phone. */
+export function settingsDialog() {
+  const autostart = el("input", { type: "checkbox", className: "switch" });
+  autostart.setAttribute("role", "switch");
+  const phone = el("div", { className: "phone" });
+  const error = el("p", { className: "hint error", hidden: true }, t("failed"));
+  error.setAttribute("role", "alert");
+  const close = el("button", { type: "button", className: "plain" }, icon("close"));
+  close.setAttribute("aria-label", t("close"));
+  const title = el("h2", { id: "settings-title" }, t("settings"));
+  const node = el(
+    "dialog",
+    { className: "settings" },
+    el("header", {}, title, close),
+    el("label", { className: "card row" }, el("span", { className: "text" }, el("b", {}, t("autostart")), el("span", { className: "detail" }, t("autostartHint"))), autostart),
+    phone,
+    error,
+  );
+  node.setAttribute("aria-labelledby", "settings-title");
+
+  let code: api.PairingCode | null = null;
+  let shown = "";
+  let timer = 0;
+  const left = el("span", { className: "detail" });
+
+  const attempt = async (action: () => Promise<unknown>) => {
+    error.hidden = true;
+    try {
+      await action();
+    } catch (e) {
+      console.error(e);
+      error.hidden = false;
+    }
+    await refresh();
+  };
+  const button = (text: string, action: () => Promise<unknown>, className = "") => {
+    const b = el("button", { type: "button", className }, text);
+    b.addEventListener("click", () => void attempt(action));
+    return b;
+  };
+  const stop = async () => {
+    code = null;
+    await api.unpair();
+  };
+
+  const draw = (state: string, name: string | null) => {
+    if (state === "paired") {
+      return [el("div", { className: "row" }, el("span", { className: "badge" }, icon("phone")), el("span", { className: "text" }, el("b", {}, name ?? ""), el("span", { className: "detail" }, t("connected"))), button(t("disconnect"), stop))];
+    }
+    if (state === "pairing" && code) {
+      const box = svg("svg", { viewBox: `-3 -3 ${code.size + 6} ${code.size + 6}`, class: "qr", role: "img", "aria-label": "QR code" }, svg("path", { d: code.path }));
+      return [el("p", {}, t("scan")), box, el("div", { className: "row" }, left, button(t("cancel"), stop))];
+    }
+    return [el("b", {}, t("phone")), el("p", { className: "detail" }, t("phoneOff")), button(t("connectPhone"), async () => (code = await api.startPairing()), "primary")];
+  };
+
+  async function refresh(): Promise<void> {
+    const s = await api.getSettings();
+    autostart.checked = s.autostart;
+    const { paired, pairing } = s.phone;
+    if (pairing === null) code = null;
+    const state = paired !== null ? "paired" : pairing !== null && code ? "pairing" : "off";
+    setText(left, `${t("codeExpires")} ${formatRemaining(pairing)}`);
+    const key = `${state} ${paired} ${code?.path.length}`;
+    if (key !== shown) {
+      shown = key;
+      phone.replaceChildren(...draw(state, paired));
+    }
+  }
+
+  autostart.addEventListener("change", () => void attempt(() => api.setAutostart(autostart.checked)));
+  close.addEventListener("click", () => node.close());
+  node.addEventListener("close", () => {
+    clearInterval(timer);
+    if (code) void stop(); // a code nobody is looking at should not stay valid
+  });
+  return {
+    node,
+    open() {
+      node.showModal();
+      void refresh().catch(console.error);
+      timer = window.setInterval(() => void refresh().catch(console.error), REFRESH_MS);
+    },
+  };
+}
