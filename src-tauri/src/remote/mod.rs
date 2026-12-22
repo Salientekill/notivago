@@ -103,7 +103,7 @@ impl Remote {
             return Err("already paired".into());
         }
         let link = Link::pairing(unix_ms());
-        let servers: Vec<_> = self.inner.relays.iter().map(|r| r.server.as_str()).collect();
+        let servers: Vec<_> = self.inner.relays.iter().map(|r| r.place.as_str()).collect();
         let code = link.code(&servers.join(","));
         *self.inner.link() = Some(link);
         self.listen();

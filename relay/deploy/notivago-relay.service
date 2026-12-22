@@ -5,6 +5,8 @@ Wants=network-online.target
 
 [Service]
 ExecStart=/usr/local/bin/notivago-relay
+# NOTIVAGO_TOKEN=... readable by root only
+EnvironmentFile=/etc/notivago-relay.env
 Environment=NOTIVAGO_LISTEN=127.0.0.1:8787
 Environment=NOTIVAGO_BEHIND_PROXY=1
 Restart=always
