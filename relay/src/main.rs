@@ -150,6 +150,10 @@ fn router(app: App) -> Router {
 
 #[tokio::main]
 async fn main() -> std::io::Result<()> {
+    if std::env::args().any(|a| a == "--version") {
+        println!("notivago-relay {}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
     let address = std::env::var("NOTIVAGO_LISTEN").unwrap_or_else(|_| "127.0.0.1:8787".into());
     let on = |name| std::env::var(name).is_ok_and(|v| v == "1");
     let token = std::env::var("NOTIVAGO_TOKEN").ok().filter(|t| t.len() >= MIN_TOKEN);

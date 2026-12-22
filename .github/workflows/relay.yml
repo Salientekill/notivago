@@ -23,6 +23,23 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
       # Static, so it runs on any Linux server.
       - run: rustup target add x86_64-unknown-linux-musl && cargo build --locked --release --target x86_64-unknown-linux-musl
+      # A disposable machine: install, use, install again, remove.
+      - name: Try the installer for real
+        run: |
+          echo '127.0.0.1 relay.test' | sudo tee -a /etc/hosts
+          cp target/x86_64-unknown-linux-musl/release/notivago-relay /tmp/relay-new
+          run() { sudo NOTIVAGO_TEST=1 NOTIVAGO_BIN=/tmp/relay-new sh deploy/install.sh "$@"; }
+          run check relay.test | tee /tmp/look; grep -qx ready=yes /tmp/look; grep -qx installed=no /tmp/look
+          test ! -e /etc/notivago-relay.env
+          run install relay.test > /tmp/first; sed 's/#.*/#.../' /tmp/first
+          code=$(sed -n 's/^connect=//p' /tmp/first); url=${code%#*}; token=${code#*#}
+          topic=nv00000000000000000000000000000000
+          test "$(curl -sk -o /dev/null -w '%{http_code}' "$url/$topic/json?poll=1")" = 401
+          test "$(curl -sk -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" "$url/$topic/json?poll=1")" = 200
+          test -z "$(sudo ss -ltnH 'sport = :80')"
+          test "$(run install relay.test | sed -n 's/^connect=//p')" = "$code"   # an update keeps the token
+          run remove
+          test ! -e /etc/notivago-relay.env && test ! -e /usr/local/bin/notivago-relay && ! command -v caddy
       - uses: actions/upload-artifact@v4
         with:
           name: notivago-relay-linux-x64
