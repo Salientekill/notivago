@@ -142,6 +142,10 @@ UNIT
 $MARK. Port 80 is never used.
 {
 	auto_https disable_redirects
+	# Their messages carry the addresses of visitors.
+	log default {
+		exclude http.handlers.reverse_proxy http.log.error http.stdlib tls.handshake
+	}
 }
 
 $HOST {

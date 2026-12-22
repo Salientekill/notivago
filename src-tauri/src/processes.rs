@@ -7,13 +7,15 @@ use serde::Serialize;
 use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
 
 use crate::ports::is_protected;
-use crate::sys::ports::Process;
+use crate::sys::ports::{Process, listeners};
 
 #[derive(Serialize, Clone, PartialEq, Debug)]
 pub struct Busy {
     pub pid: u32,
     pub start_time: u64,
     pub name: String,
+    /// Where it listens: tells apart programs with the same name.
+    pub ports: Vec<u16>,
     /// Share of the whole processor, 0 to 100.
     pub cpu: f32,
     pub protected: bool,
@@ -41,6 +43,7 @@ pub fn busiest(count: usize) -> Vec<Busy> {
     let available = start.elapsed().as_millis() as f32 * cores;
     // One that started meanwhile spent all of its time in the window.
     let share = |pid| after.get(pid).map_or(0, |t| t.saturating_sub(before.get(pid).copied().unwrap_or(0))) as f32 / available * 100.0;
+    let listening = listeners().unwrap_or_default();
     let mut all: Vec<_> = system.processes().iter().filter(|(pid, _)| pid.as_u32() != 0).map(|(pid, p)| (share(pid), p)).collect();
     all.sort_by(|a, b| b.0.total_cmp(&a.0));
     all.into_iter()
@@ -51,6 +54,7 @@ pub fn busiest(count: usize) -> Vec<Busy> {
             Busy {
                 pid,
                 start_time: process.as_ref().and_then(Process::start_time).unwrap_or(0),
+                ports: ports_of(pid, &listening),
                 name: p.name().to_string_lossy().into_owned(),
                 cpu: cpu.min(100.0),
                 protected: is_protected(pid, process.as_ref()),
@@ -59,9 +63,25 @@ pub fn busiest(count: usize) -> Vec<Busy> {
         .collect()
 }
 
+/// At most three, in order, each one once (IPv4 and IPv6 repeat).
+fn ports_of(pid: u32, listening: &[(u16, u32)]) -> Vec<u16> {
+    let mut ports: Vec<_> = listening.iter().filter(|(_, owner)| *owner == pid).map(|(port, _)| *port).collect();
+    ports.sort_unstable();
+    ports.dedup();
+    ports.truncate(3);
+    ports
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn programs_with_the_same_name_differ_by_port() {
+        let listening = [(5173, 7), (3000, 7), (3000, 7), (8080, 9), (9001, 7), (9002, 7)];
+        assert_eq!(ports_of(7, &listening), [3000, 5173, 9001]);
+        assert!(ports_of(8, &listening).is_empty());
+    }
 
     #[test]
     fn finds_a_busy_program() {

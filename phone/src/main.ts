@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { el, icon, setText, svg } from "../../src/dom";
 import { formatPercent, formatRemaining, formatTemp, heatLevel } from "../../src/format";
-import { type Ask, type Busy, formatAge, readOpened } from "./logic";
+import { type Ask, type Busy, formatAge, mark, readOpened } from "./logic";
 import { type Word, isPortuguese, t, tName } from "./words";
 
 const ANSWER_MS = 20_000;
@@ -46,6 +46,7 @@ function button(word: Word, action: () => void, className = ""): HTMLButtonEleme
 const pending = new Map<string, (error: string | null) => void>();
 const early = new Map<string, string | null>(); // answers that beat us to it
 let message: { text: string; bad: boolean } | null = null;
+let latest = 0; // only the newest request may change the message
 
 function say(text: string | null, bad = false): void {
   message = text ? { text, bad } : null;
@@ -54,7 +55,10 @@ function say(text: string | null, bad = false): void {
 
 /** Sends a request and waits for the laptop's own answer. */
 async function ask(command: Ask): Promise<boolean> {
-  say(t("asking"));
+  // Refreshing by itself is not news while something else is going on.
+  const mine = ++latest;
+  const tell = (text: string | null, bad = false) => mine === latest && say(text, bad);
+  tell(t("asking"));
   try {
     const id = await invoke<string>("ask", { command });
     const error = await new Promise<string | null>((resolve, reject) => {
@@ -69,13 +73,13 @@ async function ask(command: Ask): Promise<boolean> {
       });
     });
     if (error) {
-      say(t(error === "process changed" || error === "cannot open process" ? "changed" : "failed"), true);
+      tell(t(error === "process changed" || error === "cannot open process" ? "changed" : "failed"), true);
       return false;
     }
-    say(command.do === "status" ? null : t("done"));
+    tell(command.do === "status" ? null : t("done"));
     return true;
   } catch (e) {
-    say(t(e === "noAnswer" || e === "offline" ? e : "somethingWrong"), true);
+    tell(t(e === "noAnswer" || e === "offline" ? e : "somethingWrong"), true);
     return false;
   }
 }
@@ -99,7 +103,7 @@ function confirm(title: Word, text: Word, action: Word, detail = ""): Promise<bo
 }
 
 async function end(program: Busy): Promise<void> {
-  if (await confirm("endTitle", "endText", "end", program.name)) await ask({ do: "end", pid: program.pid, start_time: program.start_time });
+  if (await confirm("endTitle", "endText", "end", `${program.name} (${mark(program)})`)) await ask({ do: "end", pid: program.pid, start_time: program.start_time });
 }
 async function suspend(): Promise<void> {
   if (await confirm("suspendTitle", "suspendText", "suspend")) await ask({ do: "suspend" });
@@ -215,10 +219,10 @@ function home(view: View): Node[] {
     ...(s.lid_closed === null ? [] : [t(s.lid_closed ? "lidClosed" : "lidOpen")]),
   ];
   const programs = s.top.filter((p) => p.cpu >= 0.5).map((p) => {
-    const row = el("li", {}, el("span", { className: "name" }, p.name), el("span", { className: "detail" }, formatPercent(p.cpu)));
+    const row = el("li", {}, el("span", { className: "text" }, el("span", { className: "name" }, p.name), el("code", {}, mark(p))), el("span", { className: "detail" }, formatPercent(p.cpu)));
     if (!p.protected) {
       const b = button("end", () => void end(p));
-      b.setAttribute("aria-label", `${t("end")} ${p.name}`);
+      b.setAttribute("aria-label", `${t("end")} ${p.name} ${mark(p)}`);
       row.append(b);
     }
     return row;

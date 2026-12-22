@@ -10,6 +10,13 @@ export interface Busy {
   name: string;
   cpu: number;
   protected: boolean;
+  /** Missing from older laptops. */
+  ports?: number[];
+}
+
+/** Tells apart programs with the same name: ":3000 :5173" or "PID 42". */
+export function mark(p: Busy): string {
+  return p.ports?.length ? p.ports.map((port) => `:${port}`).join(" ") : `PID ${p.pid}`;
 }
 
 /** What a notification button asked for: "end:pid:start", "suspend" or "home". */
