@@ -1,7 +1,7 @@
 //! Time limits and safety rules. Pure logic: the clock (in seconds) and the
 //! sensor readings always come in as parameters.
 
-use serde::{Deserialize, Serialize};
+pub use notivago_shared::message::KeepFor;
 
 pub const LOW_BATTERY_PERCENT: u8 = 20;
 pub const GPU_LIMIT_C: f32 = 85.0;
@@ -9,13 +9,6 @@ pub const ZONE_LIMIT_C: f32 = 95.0;
 pub const HEAT_SECONDS: u64 = 30;
 /// How long a sensor may fail before its heat count starts over.
 const SENSOR_GAP_SECONDS: u64 = 10;
-
-#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
-pub enum KeepFor {
-    OneHour,
-    TwoHours,
-    UntilOff,
-}
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Timer {

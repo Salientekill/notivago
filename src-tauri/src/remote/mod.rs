@@ -2,10 +2,7 @@
 //! at all, until a phone is paired.
 
 pub mod alerts;
-pub mod crypto;
 pub mod link;
-pub mod message;
-pub mod relay;
 pub mod setup;
 
 use std::path::{Path, PathBuf};
@@ -14,6 +11,7 @@ use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+pub use notivago_shared::{crypto, message, relay};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};

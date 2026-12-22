@@ -4,7 +4,13 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::session::KeepFor;
+/// How long a mode stays on.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
+pub enum KeepFor {
+    OneHour,
+    TwoHours,
+    UntilOff,
+}
 
 pub const MAX_AGE_MS: u64 = 2 * 60 * 1000;
 

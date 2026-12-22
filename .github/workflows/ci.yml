@@ -37,7 +37,7 @@ jobs:
         run: npm test
       - run: npm run build
       - if: matrix.check == 'test'
-        run: cargo test --locked
+        run: cargo test --locked && cargo test --locked -p notivago-shared
         working-directory: src-tauri
       - if: matrix.check == 'clippy'
         run: cargo clippy --locked --all-targets -- -D warnings

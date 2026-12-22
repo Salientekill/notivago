@@ -2326,13 +2326,11 @@ dependencies = [
 name = "notivago"
 version = "0.1.1"
 dependencies = [
- "base64 0.23.1",
  "libc",
+ "notivago-shared",
  "nvml-wrapper",
  "qrcode",
- "ring",
  "russh",
- "rustls",
  "serde",
  "serde_json",
  "sysinfo",
@@ -2342,10 +2340,21 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tempfile",
  "tokio",
- "ureq",
  "webview2-com",
  "windows",
  "zbus",
+]
+
+[[package]]
+name = "notivago-shared"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "ring",
+ "rustls",
+ "serde",
+ "serde_json",
+ "ureq",
 ]
 
 [[package]]
