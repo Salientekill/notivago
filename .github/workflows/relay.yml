@@ -1,0 +1,31 @@
+name: Relay
+on:
+  push:
+    branches: [main]
+    paths: ["relay/**", ".github/workflows/relay.yml"]
+  pull_request:
+    paths: ["relay/**", ".github/workflows/relay.yml"]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: relay
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: relay
+      - run: cargo test --locked
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      # Static, so it runs on any Linux server.
+      - run: rustup target add x86_64-unknown-linux-musl && cargo build --locked --release --target x86_64-unknown-linux-musl
+      - uses: actions/upload-artifact@v4
+        with:
+          name: notivago-relay-linux-x64
+          path: |
+            relay/target/x86_64-unknown-linux-musl/release/notivago-relay
+            relay/deploy/
