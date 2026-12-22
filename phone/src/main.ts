@@ -136,8 +136,32 @@ async function scan(): Promise<void> {
   let allowed = await scanner.checkPermissions();
   if (allowed !== "granted") allowed = await scanner.requestPermissions();
   if (allowed !== "granted") return say(t("noCamera"), true);
-  const found = await scanner.scan({ windowed: false, formats: [scanner.Format.QRCode] });
-  await pair(found.content);
+  // The camera shows behind the page, which turns transparent.
+  const stop = () => history.back();
+  const view = el("div", { className: "scanner" }, el("p", {}, t("aim")), el("div", { className: "frame" }), button("cancel", stop));
+  document.body.append(view);
+  document.documentElement.classList.add("scanning");
+  history.pushState("scanning", ""); // so that Back cancels instead of leaving
+  let cancelled = false;
+  const onBack = () => {
+    cancelled = true;
+    void scanner.cancel();
+  };
+  window.addEventListener("popstate", onBack, { once: true });
+  try {
+    const found = await Promise.race([
+      scanner.scan({ windowed: true, formats: [scanner.Format.QRCode] }),
+      new Promise<null>((resolve) => window.addEventListener("popstate", () => resolve(null), { once: true })),
+    ]);
+    if (found) await pair(found.content);
+  } catch (e) {
+    if (!cancelled) throw e;
+  } finally {
+    window.removeEventListener("popstate", onBack);
+    if (!cancelled) history.back();
+    document.documentElement.classList.remove("scanning");
+    view.remove();
+  }
 }
 
 function welcome(): Node[] {

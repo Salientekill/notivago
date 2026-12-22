@@ -19,3 +19,5 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+# The QR reader finds these by name and creates them with an empty constructor.
+-keep class * implements com.google.firebase.components.ComponentRegistrar { <init>(); }
