@@ -48,8 +48,51 @@ jobs:
             src-tauri/target/release/bundle/nsis/*.exe
             src-tauri/target/release/bundle/deb/*.deb
             src-tauri/target/release/bundle/appimage/*.AppImage
+  phone:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: phone/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-37.0" "build-tools;36.0.0" "ndk;28.2.13676358" > /dev/null
+          echo "NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+      - run: rustup target add aarch64-linux-android x86_64-linux-android
+      - run: npm ci
+        working-directory: phone
+      - run: npx tauri android build --apk --target aarch64 x86_64
+        working-directory: phone
+      # Updates only install over the app when the key is the same, so check it.
+      - name: Sign
+        run: |
+          umask 077
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          key="$RUNNER_TEMP/key.jks"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$ANDROID_KEY" | base64 -d > "$key"
+          mkdir -p apk
+          version=$(jq -r .version phone/src-tauri/tauri.conf.json)
+          "$tools/zipalign" -P 16 4 phone/src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
+          "$tools/apksigner" sign --ks "$key" --ks-pass env:ANDROID_KEY_PASSWORD --out "apk/Notivago_${version}_android.apk" "$RUNNER_TEMP/aligned.apk"
+          "$tools/apksigner" verify --print-certs apk/*.apk | grep -q 1969a97e4da950030febf7b7965d121e5b800d829f6f476cee6f0c8c012854fb
+        env:
+          ANDROID_KEY: ${{ secrets.ANDROID_KEY }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          if-no-files-found: error
+          path: apk/*.apk
   publish:
-    needs: build
+    needs: [build, phone]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

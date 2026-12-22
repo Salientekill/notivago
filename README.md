@@ -12,7 +12,7 @@ Mantém a tela ligada, continua rodando com a tampa fechada<br />e mostra o que 
 [![Versão](https://img.shields.io/github/v/release/Salientekill/notivago?include_prereleases&label=vers%C3%A3o&color=35e0ee)](https://github.com/Salientekill/notivago/releases)
 [![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-4a5fc4)](LICENSE)
 
-[**Baixar**](https://github.com/Salientekill/notivago/releases) · [Como funciona](#como-funciona) · [Compilar](#compilar) · [English](README.en.md)
+[**Baixar**](https://github.com/Salientekill/notivago/releases) · [No celular](#no-celular) · [Como funciona](#como-funciona) · [Compilar](#compilar) · [English](README.en.md)
 
 <br />
 
@@ -32,6 +32,7 @@ Mantém a tela ligada, continua rodando com a tampa fechada<br />e mostra o que 
 | 🌡️ **Proteção de verdade** | Com calor demais ou bateria baixa, o modo desliga sozinho e o notebook suspende. |
 | 📊 **Sua máquina num olhar** | CPU, GPU NVIDIA, RAM, disco, bateria e temperaturas. |
 | 🔌 **Portas em uso** | Descubra quem está ocupando a `:3000` e encerre com dois cliques. |
+| 📱 **No seu celular** | Avisos de calor, bateria e tomada, com botões para agir de onde você estiver. |
 
 Fica ao lado do relógio. A coruja dorme quando nada está ligado e abre os olhos quando está mantendo algo acordado.
 
@@ -42,6 +43,7 @@ Baixe na [página de versões](https://github.com/Salientekill/notivago/releases
 | Sistema | Arquivo | Situação |
 |---|---|---|
 | Windows 10 e 11 | `Notivago_…_x64-setup.exe` | Testado em uso real no Windows 11 |
+| Android 8 ou mais novo | `Notivago_…_android.apk` | Novo na 0.2.0 |
 | Linux com systemd | `.AppImage` ou `.deb` | 🧪 **Experimental** |
 
 O instalador do Windows não pede administrador. Como ainda não é assinado, o SmartScreen pode avisar: clique em *Mais informações* e *Executar assim mesmo*.
@@ -58,6 +60,24 @@ Ele compila, passa nos testes automáticos e abre numa tela virtual, mas **ningu
 - No Wayland, é o sistema que escolhe a posição do painel.
 
 </details>
+
+## No celular
+
+1. Instale o APK. Ele está fora da Play Store, então o Android pede para permitir a instalação.
+2. No notebook, abra **Ajustes** e **Conectar celular**, e escolha por onde passam os avisos.
+3. No celular, toque em **Ler código** e aponte para a tela.
+
+| Caminho | Para quem |
+|---|---|
+| **Meu servidor** | Você tem uma VPS com Ubuntu ou Debian (x86-64), um endereço que aponta para ela e a porta 443 livre. O Notivago confere tudo, instala e configura sozinho. |
+| **ntfy.sh** | Você quer começar agora. É um serviço público e grátis, com limite diário de mensagens. |
+
+As mensagens são cifradas no notebook e só abrem no seu celular. O servidor não lê o conteúdo, mas vê os endereços de internet e os horários. Encerrar programas e suspender sempre pedem confirmação.
+
+Sem celular conectado, o Notivago não usa a internet.
+
+> [!TIP]
+> Alguns celulares, como os da Xiaomi, param apps em segundo plano. Se os avisos atrasarem, libere o Notivago nos botões do fim da tela do app.
 
 ## Como funciona
 
@@ -90,6 +110,8 @@ npm install
 npm run tauri dev      # abre em modo de desenvolvimento
 npm run tauri build    # gera o instalador
 ```
+
+O app Android fica em `phone` e o programa do servidor em `relay`.
 
 Testes: `npm test` e, dentro de `src-tauri`, `cargo test`. Eles nunca mudam a energia do seu computador.
 

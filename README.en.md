@@ -30,6 +30,7 @@ Keeps the screen on, keeps running with the lid closed<br />and shows what matte
 | 🌡️ **Real protection** | Too hot or low on battery, the mode turns itself off and the laptop sleeps. |
 | 📊 **Your machine at a glance** | CPU, NVIDIA GPU, RAM, disk, battery and temperatures. |
 | 🔌 **Ports in use** | Find out who is holding `:3000` and end it in two clicks. |
+| 📱 **On your phone** | Heat, battery and power alerts, with buttons to act from wherever you are. |
 
 ## Install
 
@@ -38,11 +39,30 @@ Get it from the [releases page](https://github.com/Salientekill/notivago/release
 | System | File | Status |
 |---|---|---|
 | Windows 10 and 11 | `Notivago_…_x64-setup.exe` | Tested in real use on Windows 11 |
+| Android 8 or newer | `Notivago_…_android.apk` | New in 0.2.0 |
 | Linux with systemd | `.AppImage` or `.deb` | 🧪 **Experimental** |
 
 The Windows installer needs no administrator. It isn't signed yet, so SmartScreen may warn you: choose *More info*, then *Run anyway*.
 
 On Linux it builds, passes the automated tests and opens on a virtual screen, but **nobody has tried it by closing a real Linux laptop's lid yet**. Check it before relying on it, and [tell us how it went](https://github.com/Salientekill/notivago/issues). Clicking the icon opens a menu; GNOME needs the AppIndicator extension; on Wayland the system decides where the panel goes.
+
+## On your phone
+
+1. Install the APK. It isn't on the Play Store, so Android asks you to allow the install.
+2. On the laptop, open **Settings** and **Connect phone**, and choose which way the alerts travel.
+3. On the phone, scan the code on the laptop's screen.
+
+| Way | For whom |
+|---|---|
+| **My server** | You have an Ubuntu or Debian VPS (x86-64), an address pointing to it and port 443 free. Notivago checks, installs and configures everything. |
+| **ntfy.sh** | You want to start now. It's a public, free service with a daily message limit. |
+
+Messages are encrypted on the laptop and only open on your phone. The server can't read them, but it does see internet addresses and times. Ending programs and suspending always ask for confirmation.
+
+With no phone connected, Notivago doesn't use the internet.
+
+> [!TIP]
+> Some phones, such as Xiaomi's, stop apps in the background. If alerts arrive late, allow Notivago with the buttons at the bottom of the app.
 
 ## How it works
 
@@ -68,6 +88,8 @@ npm install
 npm run tauri dev      # run in development mode
 npm run tauri build    # create the installer
 ```
+
+The Android app lives in `phone` and the server program in `relay`.
 
 Tests: `npm test` and, inside `src-tauri`, `cargo test`. They never change your computer's power settings.
 
