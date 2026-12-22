@@ -7,7 +7,8 @@ export type Notice =
   | "TimeUp"
   | "RestoredAfterCrash"
   | "BackupCorrupt"
-  | "RestoreFailed";
+  | "RestoreFailed"
+  | "SuspendFailed";
 
 export interface Metrics {
   cpu_percent: number | null;
@@ -47,6 +48,7 @@ export const getState = () => invoke<AppState>("get_state");
 export const setScreen = (keep: KeepFor | null) => invoke<void>("set_screen", { keep });
 export const setLid = (keep: KeepFor | null) => invoke<void>("set_lid", { keep });
 export const dismissNotice = () => invoke<void>("dismiss_notice");
+export const hidePanel = () => invoke<void>("hide_panel");
 export const listPorts = () => invoke<PortEntry[]>("list_ports");
 export const killProcess = (pid: number, startTime: number) =>
   invoke<void>("kill_process", { pid, startTime });

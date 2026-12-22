@@ -21,6 +21,7 @@ Detalhes no [documento de design](docs/superpowers/specs/2026-12-22-notivago-des
 
 - A temperatura da CPU é aproximada (vem da zona térmica do Windows) e só aparece depois que o sensor variar. A da GPU exige uma placa NVIDIA.
 - A proteção desliga o modo tampa com bateria em 20% ou menos fora da tomada, ou com calor por 30 segundos (GPU a 85 °C ou zona térmica a 95 °C). Ela reduz o risco, mas não o elimina: **não guarde o notebook na mochila com o modo ligado.**
+- Em notebooks com Modern Standby (S0), na bateria, o Windows pode suspender mesmo com o modo ligado. Confira o seu com `powercfg /a`.
 - Se o app for encerrado à força, a configuração da tampa só volta ao original quando ele abrir de novo.
 
 ## Como compilar
@@ -41,6 +42,8 @@ O instalador sai com `npm run tauri build`, em `src-tauri/target/release/bundle/
 ## English
 
 Notivago ("night owl" in Portuguese) is an open source Windows tray utility for developers on laptops: keep the screen on, keep working with the lid closed, and see key system data at a glance. In development; no release yet.
+
+**Don't put the laptop in a bag with lid mode on.** The mode turns itself off at 20% battery (unplugged) or after 30 seconds of high heat, which lowers the risk but doesn't remove it.
 
 ## Licença
 

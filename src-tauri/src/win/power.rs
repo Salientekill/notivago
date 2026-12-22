@@ -1,12 +1,12 @@
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_NOT_ALL_ASSIGNED, GetLastError, HANDLE, HLOCAL, LocalFree, WIN32_ERROR,
+    CloseHandle, ERROR_NO_MORE_ITEMS, ERROR_NOT_ALL_ASSIGNED, GetLastError, HANDLE, HLOCAL, LocalFree, WIN32_ERROR,
 };
 use windows::Win32::Security::{
     AdjustTokenPrivileges, LUID_AND_ATTRIBUTES, LookupPrivilegeValueW, SE_PRIVILEGE_ENABLED,
     SE_SHUTDOWN_NAME, TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES, TOKEN_QUERY,
 };
 use windows::Win32::System::Power::{
-    POWER_REQUEST_TYPE, PowerClearRequest, PowerCreateRequest, PowerGetActiveScheme,
+    ACCESS_SCHEME, POWER_REQUEST_TYPE, PowerClearRequest, PowerCreateRequest, PowerEnumerate, PowerGetActiveScheme,
     PowerReadACValueIndex, PowerReadDCValueIndex, PowerRequestDisplayRequired,
     PowerRequestSystemRequired, PowerSetActiveScheme, PowerSetRequest, PowerWriteACValueIndex,
     PowerWriteDCValueIndex, SetSuspendState,
@@ -47,6 +47,23 @@ impl PowerConfig for WinPower {
         let id = format!("{:?}", unsafe { *guid });
         unsafe { LocalFree(Some(HLOCAL(guid.cast()))) };
         Ok(id)
+    }
+
+    fn scheme_exists(&self, scheme: &str) -> Result<bool, String> {
+        let wanted = parse(scheme)?;
+        for index in 0.. {
+            let mut id = GUID::zeroed();
+            let mut size = size_of::<GUID>() as u32;
+            let buffer = (&raw mut id).cast::<u8>();
+            match unsafe { PowerEnumerate(None, None, None, ACCESS_SCHEME, index, Some(buffer), &mut size) } {
+                ERROR_NO_MORE_ITEMS => break,
+                code => check(code)?,
+            }
+            if id == wanted {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     fn read_lid(&self, scheme: &str) -> Result<(u32, u32), String> {
@@ -171,6 +188,13 @@ mod tests {
         let scheme = WinPower.active_scheme().unwrap();
         let (ac, dc) = WinPower.read_lid(&scheme).unwrap();
         assert!(ac <= 3 && dc <= 3, "{ac} {dc}");
+    }
+
+    #[test]
+    fn knows_which_plans_exist() {
+        let active = WinPower.active_scheme().unwrap();
+        assert_eq!(WinPower.scheme_exists(&active), Ok(true));
+        assert_eq!(WinPower.scheme_exists("00000000-0000-0000-0000-000000000001"), Ok(false));
     }
 
     #[test]

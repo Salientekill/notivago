@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { formatPercent, formatRemaining, formatTemp, formatUsage } from "./format";
+import { heatLevel, formatPercent, formatRemaining, formatTemp, formatUsage } from "./format";
 
 test("missing readings show a dash, never zero", () => {
   expect(formatTemp(null, true)).toBe("—");
@@ -22,4 +22,10 @@ test("percent and usage", () => {
   expect(formatUsage(11.5 * gb, 31.7 * gb)).toBe("11.5 / 32 GB");
   expect(formatUsage(133.1 * gb, 475.8 * gb)).toBe("133 / 476 GB");
   expect(formatUsage(null, 31.7 * gb)).toBe("—");
+});
+test("heat level follows the protection limit", () => {
+  expect(heatLevel(null, 95)).toBe("none");
+  expect(heatLevel(84.9, 95)).toBe("ok");
+  expect(heatLevel(85, 95)).toBe("warm");
+  expect(heatLevel(95, 95)).toBe("hot");
 });

@@ -3,7 +3,7 @@
 
 use serde::Serialize;
 
-use crate::lid::{DO_NOTHING, LidManager, PowerConfig};
+use crate::lid::{DO_NOTHING, HIBERNATE, LidManager, PowerConfig, SHUT_DOWN, SLEEP};
 use crate::session::{Guard, KeepFor, Readings, StopReason, Timer};
 
 /// Holds the screen or the system awake while the returned lock is alive.
@@ -27,6 +27,34 @@ pub enum Notice {
     RestoredAfterCrash,
     BackupCorrupt,
     RestoreFailed,
+    SuspendFailed,
+}
+
+/// A lid action that still has to work. The laptop is closed and maybe hot, so
+/// it keeps trying, one step per cycle, starting over after the last one.
+struct Pending {
+    steps: Vec<u32>,
+    next: usize,
+}
+
+impl Pending {
+    fn new(action: u32, urgent: bool) -> Self {
+        let mut steps = match action {
+            SLEEP => vec![SLEEP, HIBERNATE],
+            HIBERNATE => vec![HIBERNATE, SLEEP],
+            other => vec![other],
+        };
+        if urgent && !steps.contains(&SHUT_DOWN) {
+            steps.push(SHUT_DOWN);
+        }
+        Self { steps, next: 0 }
+    }
+
+    fn step(&mut self) -> u32 {
+        let action = self.steps[self.next % self.steps.len()];
+        self.next += 1;
+        action
+    }
 }
 
 pub struct Controller<P: PowerConfig, F: Platform> {
@@ -36,6 +64,7 @@ pub struct Controller<P: PowerConfig, F: Platform> {
     lid_mode: Option<(Timer, F::Lock)>,
     guard: Guard,
     lid_closed: bool,
+    pending: Option<Pending>,
     pub notice: Option<Notice>,
 }
 
@@ -43,6 +72,7 @@ impl<P: PowerConfig, F: Platform> Controller<P, F> {
     /// Undoes whatever a crashed run left behind before doing anything else.
     pub fn new(mut lid: LidManager<P>, platform: F) -> Self {
         let notice = match lid.restore() {
+            Ok(_) if lid.has_corrupt() => Some(Notice::BackupCorrupt),
             Ok(None) => None,
             Ok(Some(_)) => Some(Notice::RestoredAfterCrash),
             Err(_) if lid.original().is_some() => Some(Notice::RestoreFailed),
@@ -55,6 +85,7 @@ impl<P: PowerConfig, F: Platform> Controller<P, F> {
             lid_mode: None,
             guard: Guard::new(),
             lid_closed: false,
+            pending: None,
             notice,
         }
     }
@@ -89,10 +120,20 @@ impl<P: PowerConfig, F: Platform> Controller<P, F> {
 
     pub fn set_lid_closed(&mut self, closed: bool) {
         self.lid_closed = closed;
+        if !closed {
+            self.pending = None;
+        }
     }
 
+    /// Returns the lid action to run now, if any. Report back how it went with
+    /// `action_result`.
     #[must_use]
     pub fn tick(&mut self, now: u64, r: &Readings) -> Option<u32> {
+        self.apply_rules(now, r);
+        self.pending.as_mut().map(Pending::step)
+    }
+
+    fn apply_rules(&mut self, now: u64, r: &Readings) {
         if self.screen.as_ref().is_some_and(|(t, _)| t.expired(now)) {
             self.screen = None;
         }
@@ -100,21 +141,41 @@ impl<P: PowerConfig, F: Platform> Controller<P, F> {
             if self.lid.original().is_some() {
                 let _ = self.stop_lid(None); // an earlier restore failed: retry
             }
-            return None;
+            return;
         };
         let expired = timer.expired(now).then_some(StopReason::Expired);
         let Some(reason) = self.guard.check(now, r).or(expired) else {
             let _ = self.lid.follow_scheme(); // retried on the next cycle
-            return None;
+            return;
         };
         // Windows ignores a restored setting while the lid is already closed,
         // so the original action has to be run by hand.
         let original = self.lid.original();
         let _ = self.stop_lid(Some(notice_for(reason)));
-        original
+        let urgent = reason != StopReason::Expired;
+        if self.lid_closed && urgent {
+            self.screen = None; // it would also keep the laptop awake
+        }
+        self.pending = original
             .filter(|_| self.lid_closed)
             .map(|b| if r.on_ac { b.ac } else { b.dc })
             .filter(|action| *action != DO_NOTHING)
+            .map(|action| Pending::new(action, urgent));
+    }
+
+    /// Tells how the action returned by `tick` went.
+    pub fn action_result(&mut self, ok: bool) {
+        if ok {
+            self.pending = None;
+        } else {
+            self.notice = Some(Notice::SuspendFailed);
+        }
+    }
+
+    pub fn dismiss_notice(&mut self) {
+        if self.notice.take() == Some(Notice::BackupCorrupt) {
+            self.lid.forget_corrupt();
+        }
     }
 
     fn stop_lid(&mut self, notice: Option<Notice>) -> Result<(), String> {
@@ -178,6 +239,9 @@ mod tests {
     impl PowerConfig for Fake {
         fn active_scheme(&self) -> Result<String, String> {
             Ok(self.0.scheme.borrow().clone())
+        }
+        fn scheme_exists(&self, _: &str) -> Result<bool, String> {
+            Ok(true)
         }
         fn read_lid(&self, _: &str) -> Result<(u32, u32), String> {
             Ok(self.0.lid.get())
@@ -256,6 +320,7 @@ mod tests {
         c.set_lid_closed(true);
         assert_eq!(c.tick(3599, &plugged()), None);
         assert_eq!(c.tick(3600, &plugged()), Some(1));
+        c.action_result(true);
         assert_eq!(s.world.lid.get(), (1, 2));
         assert_eq!(s.world.locks.get(), 0);
         assert_eq!(c.notice, Some(Notice::TimeUp));
@@ -305,10 +370,82 @@ mod tests {
         assert_eq!(c.tick(10, &hot), None);
         assert_eq!(c.tick(40, &hot), Some(1));
         assert_eq!(c.notice, Some(Notice::RestoreFailed));
+        c.action_result(true);
         // and the restore is retried until it works
         s.world.fail_writes.set(false);
         assert_eq!(c.tick(50, &plugged()), None);
         assert_eq!(s.world.lid.get(), (1, 2));
+    }
+
+    /// Lid closed, mode on, and the given problem has just stopped it.
+    fn stopped_by_heat(s: &Setup) -> Controller<Fake, Fake> {
+        let mut c = s.controller();
+        let hot = Readings { gpu_c: Some(90.0), ..plugged() };
+        c.set_lid(0, Some(KeepFor::UntilOff), &plugged()).unwrap();
+        c.set_screen(0, Some(KeepFor::UntilOff)).unwrap();
+        c.set_lid_closed(true);
+        assert_eq!(c.tick(10, &hot), None);
+        assert_eq!(c.tick(40, &hot), Some(1));
+        c
+    }
+
+    #[test]
+    fn a_failed_protective_sleep_escalates_until_it_works() {
+        let s = Setup::new();
+        let mut c = stopped_by_heat(&s);
+        c.action_result(false);
+        assert_eq!(c.notice, Some(Notice::SuspendFailed));
+        assert_eq!(c.tick(50, &plugged()), Some(2), "hibernate");
+        c.action_result(false);
+        assert_eq!(c.tick(60, &plugged()), Some(3), "shut down");
+        c.action_result(false);
+        assert_eq!(c.tick(70, &plugged()), Some(1), "start over");
+        c.action_result(true);
+        assert_eq!(c.tick(80, &plugged()), None);
+    }
+
+    #[test]
+    fn opening_the_lid_cancels_a_pending_sleep() {
+        let s = Setup::new();
+        let mut c = stopped_by_heat(&s);
+        c.action_result(false);
+        c.set_lid_closed(false);
+        assert_eq!(c.tick(50, &plugged()), None);
+        c.set_lid_closed(true);
+        assert_eq!(c.tick(60, &plugged()), None);
+    }
+
+    #[test]
+    fn protection_also_releases_the_screen() {
+        let s = Setup::new();
+        let c = stopped_by_heat(&s);
+        assert!(!c.screen_state(40).on);
+        assert_eq!(s.world.locks.get(), 0);
+    }
+
+    #[test]
+    fn time_up_never_escalates_to_shutting_down() {
+        let s = Setup::new();
+        let mut c = s.controller();
+        c.set_lid(0, Some(KeepFor::OneHour), &plugged()).unwrap();
+        c.set_lid_closed(true);
+        let mut actions = vec![];
+        for i in 0..4 {
+            actions.push(c.tick(3600 + i * 10, &plugged()));
+            c.action_result(false);
+        }
+        assert_eq!(actions, [Some(1), Some(2), Some(1), Some(2)]);
+    }
+
+    #[test]
+    fn a_corrupt_backup_warns_on_every_start_until_dismissed() {
+        let s = Setup::new();
+        std::fs::write(s.path(), b"garbage").unwrap();
+        s.controller();
+        let mut c = s.controller();
+        assert_eq!(c.notice, Some(Notice::BackupCorrupt));
+        c.dismiss_notice();
+        assert_eq!(s.controller().notice, None);
     }
 
     #[test]

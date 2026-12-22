@@ -11,6 +11,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use serde::Serialize;
+use tauri::webview::PageLoadEvent;
 use tauri::{AppHandle, Manager, RunEvent, State, WindowEvent};
 use windows::Win32::System::SystemInformation::GetTickCount64;
 
@@ -67,7 +68,18 @@ struct AppState {
 
 /// Seconds since boot, counting time asleep.
 fn now() -> u64 {
-    unsafe { GetTickCount64() / 1000 }
+    unsafe { GetTickCount64() * clock_speed() / 1000 }
+}
+
+/// Development builds can run the clock faster to try the time limits out.
+#[cfg(debug_assertions)]
+fn clock_speed() -> u64 {
+    std::env::var("NOTIVAGO_CLOCK_SPEED").ok().and_then(|s| s.parse().ok()).unwrap_or(1)
+}
+
+#[cfg(not(debug_assertions))]
+fn clock_speed() -> u64 {
+    1
 }
 
 fn readings(m: &Metrics) -> Readings {
@@ -104,7 +116,12 @@ fn set_lid(app: State<App>, keep: Option<KeepFor>) -> Result<(), String> {
 
 #[tauri::command]
 fn dismiss_notice(app: State<App>) {
-    app.controller().notice = None;
+    app.controller().dismiss_notice();
+}
+
+#[tauri::command]
+fn hide_panel(app: AppHandle) {
+    tray::hide_panel(&app);
 }
 
 #[tauri::command]
@@ -122,7 +139,7 @@ fn run_cycles(handle: AppHandle, wake: Receiver<()>) {
     let mut collector = Collector::new();
     loop {
         let app = handle.state::<App>();
-        let visible = tray::panel_visible(&handle);
+        let visible = tray::panel_visible();
         let lid_on = app.controller().lid_state(now()).on;
         let metrics = collector.read(visible || lid_on);
         let readings = readings(&metrics);
@@ -135,10 +152,12 @@ fn run_cycles(handle: AppHandle, wake: Receiver<()>) {
             (action, lid_on || controller.screen_state(now()).on, lid_on)
         };
         tray::set_active(&handle, active);
-        if let Some(action) = action
-            && let Err(e) = run_lid_action(action)
-        {
-            eprintln!("lid action {action} failed: {e}");
+        if let Some(action) = action {
+            let result = run_lid_action(action); // returns after waking up
+            if let Err(e) = &result {
+                eprintln!("lid action {action} failed: {e}");
+            }
+            app.controller().action_result(result.is_ok());
         }
         let seconds = if visible || lid_on { 2 } else { 10 };
         let _ = wake.recv_timeout(Duration::from_secs(seconds));
@@ -154,6 +173,7 @@ pub fn run() {
             set_screen,
             set_lid,
             dismiss_notice,
+            hide_panel,
             list_ports,
             kill_process
         ])
@@ -166,6 +186,9 @@ pub fn run() {
                 wake: Mutex::new(wake),
             });
             tray::create(app.handle())?;
+            if app.state::<App>().controller().notice.is_some() {
+                tray::show_panel(app.handle()); // the user must see it
+            }
 
             let handle = app.handle().clone();
             events::spawn(move |event| {
@@ -180,12 +203,17 @@ pub fn run() {
             std::thread::spawn(move || run_cycles(handle, wakes));
             Ok(())
         })
+        .on_page_load(|webview, payload| {
+            if payload.event() == PageLoadEvent::Finished && !tray::panel_visible() {
+                tray::rest(webview.app_handle(), true);
+            }
+        })
         .on_window_event(|window, event| match event {
-            WindowEvent::Focused(false) => tray::hide_panel(window),
+            WindowEvent::Focused(false) => tray::hide_panel(window.app_handle()),
             WindowEvent::Focused(true) => window.state::<App>().wake(),
             WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();
-                tray::hide_panel(window);
+                tray::hide_panel(window.app_handle());
             }
             _ => {}
         })

@@ -1,12 +1,15 @@
 //! Tray icon and the small panel that opens next to it.
 
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, PhysicalPosition, Window};
+use tauri::{AppHandle, Manager, PhysicalPosition};
+use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_3;
+use windows::core::Interface;
 
 const PANEL: &str = "panel";
 const TRAY: &str = "main";
@@ -15,6 +18,8 @@ const MARGIN: i32 = 12;
 /// Eyes closed while idle, open while something is being kept awake.
 const IDLE: Image = tauri::include_image!("icons/tray-idle.png");
 const ACTIVE: Image = tauri::include_image!("icons/tray-active.png");
+
+static VISIBLE: AtomicBool = AtomicBool::new(false);
 
 /// Clicking the tray icon takes focus from the panel, which hides it just
 /// before the click arrives. Remembering when lets that click mean "close".
@@ -59,8 +64,8 @@ pub fn set_active(app: &AppHandle, active: bool) {
     }
 }
 
-pub fn panel_visible(app: &AppHandle) -> bool {
-    app.get_webview_window(PANEL).is_some_and(|p| p.is_visible().unwrap_or(false))
+pub fn panel_visible() -> bool {
+    VISIBLE.load(Ordering::Relaxed)
 }
 
 fn toggle_panel(app: &AppHandle) {
@@ -83,13 +88,41 @@ pub fn show_panel(app: &AppHandle) {
         let y = area.position.y + area.size.height as i32 - size.height as i32 - MARGIN;
         let _ = panel.set_position(PhysicalPosition::new(x, y));
     }
+    VISIBLE.store(true, Ordering::Relaxed);
+    rest(app, false);
     let _ = panel.show();
     let _ = panel.set_focus();
 }
 
-pub fn hide_panel(window: &Window) {
-    if window.is_visible().unwrap_or(false) {
+pub fn hide_panel(app: &AppHandle) {
+    if VISIBLE.swap(false, Ordering::Relaxed)
+        && let Some(panel) = app.get_webview_window(PANEL)
+    {
         *LAST_HIDDEN.lock().unwrap() = Some(Instant::now());
-        let _ = window.hide();
+        let _ = panel.hide();
+        rest(app, true);
     }
+}
+
+/// Suspends the page while nobody sees it: no timers, no CPU, less memory.
+/// Hiding the window alone does not tell the page that it is hidden.
+pub fn rest(app: &AppHandle, asleep: bool) {
+    let Some(panel) = app.get_webview_window(PANEL) else {
+        return;
+    };
+    let _ = panel.with_webview(move |webview| unsafe {
+        let controller = webview.controller();
+        let core = controller.CoreWebView2().and_then(|c| c.cast::<ICoreWebView2_3>());
+        if asleep {
+            let _ = controller.SetIsVisible(false);
+            if let Ok(core) = core {
+                let _ = core.TrySuspend(None);
+            }
+        } else {
+            if let Ok(core) = core {
+                let _ = core.Resume();
+            }
+            let _ = controller.SetIsVisible(true);
+        }
+    });
 }

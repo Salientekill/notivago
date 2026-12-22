@@ -1,22 +1,14 @@
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import * as api from "./api";
-import { formatPercent, formatRemaining, formatTemp, formatUsage } from "./format";
+import { el, icon, setText, svg } from "./dom";
+import { formatPercent, formatRemaining, formatTemp, formatUsage, heatLevel } from "./format";
 import { type Key, type Language, pickLanguage, setLanguage, t } from "./i18n";
+import { type PortGroup, filterGroups, groupPorts } from "./ports";
 
 const REFRESH_MS = 2000;
 const LANGUAGE_KEY = "language";
-
-type Child = Node | string;
-
-function el<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  props: Partial<HTMLElementTagNameMap[K]> = {},
-  ...children: Child[]
-): HTMLElementTagNameMap[K] {
-  const node = Object.assign(document.createElement(tag), props);
-  node.append(...children); // strings become text nodes, never HTML
-  return node;
-}
+const CPU_LIMIT_C = 95; // same limits as session.rs
+const GPU_LIMIT_C = 85;
+const LOW_BATTERY = 20;
 
 let language: Language = pickLanguage(localStorage.getItem(LANGUAGE_KEY), navigator.language);
 let update: (state: api.AppState) => void = () => {};
@@ -25,13 +17,11 @@ let showError: (key: Key | null) => void = () => {};
 
 async function refresh(): Promise<void> {
   if (document.hidden) return;
-  try {
-    const [state, ports] = await Promise.all([api.getState(), api.listPorts()]);
-    update(state);
-    updatePorts(ports);
-  } catch (e) {
-    console.error(e);
-  }
+  // Independent: a problem listing ports must not freeze the rest.
+  await Promise.all([
+    api.getState().then((state) => update(state)).catch(console.error),
+    api.listPorts().then((ports) => updatePorts(ports)).catch(console.error),
+  ]);
 }
 
 /** Runs a command, then shows what really happened instead of assuming. */
@@ -41,40 +31,93 @@ async function run(action: Promise<void>, failure: Key): Promise<void> {
     await action;
   } catch (e) {
     console.error(e);
-    const state = await api.getState();
-    if (!state.notice) showError(failure);
+    // A refused mode already explains itself in the notice.
+    const explained = failure === "failed" && (await api.getState()).notice;
+    if (!explained) showError(failure);
   }
   await refresh();
 }
 
-function statTile(label: Key) {
+/** Ring with the usage inside and the temperature beside it. */
+function gauge(label: Key, limit: number, approx: boolean) {
+  const arc = svg("circle", { cx: 32, cy: 32, r: 27, pathLength: 100, class: "arc" });
   const value = el("strong");
-  const detail = el("span", { className: "detail" });
-  return { node: el("div", { className: "tile" }, el("span", { className: "label" }, t(label)), value, detail), value, detail };
+  const temp = el("span", { className: "temp" });
+  if (approx) temp.title = t("approximate");
+  const node = el(
+    "div",
+    { className: "card gauge" },
+    el("div", { className: "ring" }, svg("svg", { viewBox: "0 0 64 64", "aria-hidden": "true" }, svg("circle", { cx: 32, cy: 32, r: 27 }), arc), value),
+    el("div", {}, el("span", { className: "label" }, t(label)), temp),
+  );
+  return {
+    node,
+    set(percent: number | null, c: number | null) {
+      setText(value, formatPercent(percent));
+      setText(temp, formatTemp(c, approx));
+      node.dataset.heat = heatLevel(c, limit);
+      arc.style.strokeDashoffset = String(100 - Math.round(percent ?? 0));
+    },
+  };
 }
 
-function modeRow(label: Key, apply: (keep: api.KeepFor | null) => Promise<void>) {
+function meter(label: Key) {
+  const value = el("strong");
+  const fill = el("i");
+  const detail = el("span", { className: "detail" });
+  const node = el("div", { className: "card meter" }, el("span", { className: "label" }, t(label)), value, el("span", { className: "bar" }, fill), detail);
+  return {
+    node,
+    set(percent: number | null, text: string, low = false) {
+      setText(value, formatPercent(percent));
+      setText(detail, text);
+      fill.style.scale = `${(percent ?? 0) / 100} 1`;
+      node.classList.toggle("low", low);
+    },
+  };
+}
+
+const DURATIONS: [api.KeepFor, string, Key][] = [
+  ["OneHour", "1h", "oneHour"],
+  ["TwoHours", "2h", "twoHours"],
+  ["UntilOff", "∞", "untilOff"],
+];
+const chosen: Record<string, api.KeepFor> = {};
+
+/** The switch uses the last duration; a duration button also turns it on. */
+function modeCard(label: Key, hint: Key, symbol: "screen" | "lid", apply: (keep: api.KeepFor | null) => Promise<void>) {
   const toggle = el("input", { type: "checkbox", className: "switch" });
   toggle.setAttribute("role", "switch");
-  const select = el(
-    "select",
-    {},
-    el("option", { value: "OneHour" }, t("oneHour")),
-    el("option", { value: "TwoHours" }, t("twoHours")),
-    el("option", { value: "UntilOff" }, t("untilOff")),
-  );
-  select.setAttribute("aria-label", `${t("duration")}: ${t(label)}`);
-  const remaining = el("span", { className: "detail" });
-  const send = () => run(apply(toggle.checked ? (select.value as api.KeepFor) : null), "failed");
-  toggle.addEventListener("change", send);
-  select.addEventListener("change", () => {
-    if (toggle.checked) void send();
+  const status = el("span", { className: "detail" }, t(hint));
+  const send = (keep: api.KeepFor | null) => {
+    if (keep) chosen[label] = keep;
+    void run(apply(keep), "failed");
+  };
+  const buttons = DURATIONS.map(([keep, text, name]) => {
+    const button = el("button", { type: "button", title: t(name) }, text);
+    button.setAttribute("aria-label", `${t(label)}: ${t(name)}`);
+    button.addEventListener("click", () => send(keep));
+    return button;
   });
+  toggle.addEventListener("change", () => send(toggle.checked ? (chosen[label] ?? "OneHour") : null));
+  const segments = el("div", { className: "segments" }, ...buttons);
+  segments.setAttribute("role", "group");
+  segments.setAttribute("aria-label", t("duration"));
+  const node = el(
+    "div",
+    { className: "card mode" },
+    el("label", {}, el("span", { className: "badge" }, icon(symbol)), el("span", { className: "text" }, el("b", {}, t(label)), status), toggle),
+    segments,
+  );
   return {
-    node: el("div", { className: "mode" }, el("label", {}, toggle, el("span", {}, t(label))), remaining, select),
-    set(keep: api.Keep) {
-      toggle.checked = keep.on;
-      remaining.textContent = formatRemaining(keep.remaining);
+    node,
+    set(state: api.Keep) {
+      toggle.checked = state.on;
+      node.classList.toggle("on", state.on);
+      const active = !state.on ? null : state.remaining === null ? "UntilOff" : (chosen[label] ?? null);
+      buttons.forEach((b, i) => b.setAttribute("aria-pressed", String(DURATIONS[i][0] === active)));
+      const left = state.remaining === null ? t("untilOff") : `${t("timeLeft")} ${formatRemaining(state.remaining)}`;
+      setText(status, state.on ? left : t(hint));
     },
   };
 }
@@ -83,44 +126,43 @@ function render(): void {
   setLanguage(language);
   document.documentElement.lang = language === "pt" ? "pt-BR" : "en";
 
-  const cpu = statTile("cpu");
-  const gpu = statTile("gpu");
-  const ram = statTile("ram");
-  const disk = statTile("disk");
-  const battery = statTile("battery");
-  cpu.detail.title = t("approximate");
-
-  const screen = modeRow("keepScreen", api.setScreen);
-  const lid = modeRow("keepLid", api.setLid);
+  const cpu = gauge("cpu", CPU_LIMIT_C, true);
+  const gpu = gauge("gpu", GPU_LIMIT_C, false);
+  const ram = meter("ram");
+  const disk = meter("disk");
+  const battery = meter("battery");
+  const screen = modeCard("keepScreen", "keepScreenHint", "screen", api.setScreen);
+  const lid = modeCard("keepLid", "keepLidHint", "lid", api.setLid);
   const lidWarning = el("p", { className: "hint warn", hidden: true }, t("lidWarning"));
   const heatWarning = el("p", { className: "hint warn", hidden: true }, t("noHeatGuard"));
 
   const noticeText = el("span");
-  const noticeClose = el("button", { type: "button", className: "icon" }, "✕");
+  const noticeClose = el("button", { type: "button", className: "plain" }, icon("close"));
   noticeClose.setAttribute("aria-label", t("dismiss"));
-  const notice = el("div", { className: "notice", hidden: true }, noticeText, noticeClose);
-  notice.setAttribute("role", "status");
   noticeClose.addEventListener("click", () => void run(api.dismissNotice(), "failed"));
+  const notice = el("div", { className: "card notice", hidden: true }, noticeText, noticeClose);
+  notice.setAttribute("role", "status");
 
   const error = el("p", { className: "hint error", hidden: true });
   error.setAttribute("role", "alert");
   showError = (key) => {
-    error.hidden = !key;
-    error.textContent = key ? t(key) : "";
+    error.hidden = key === null;
+    setText(error, key ? t(key) : "");
   };
 
-  let target: api.PortEntry | null = null;
+  let target: PortGroup | null = null;
   const dialogProcess = el("p", { className: "process" });
   const cancel = el("button", { type: "button", autofocus: true }, t("cancel"));
   const confirm = el("button", { type: "button", className: "danger" }, t("end"));
   const dialog = el(
     "dialog",
     {},
-    el("h2", {}, t("confirmTitle")),
+    el("h2", { id: "confirm-title" }, t("confirmTitle")),
     dialogProcess,
     el("p", { className: "detail" }, t("confirmText")),
     el("div", { className: "actions" }, cancel, confirm),
   );
+  dialog.setAttribute("aria-labelledby", "confirm-title");
   cancel.addEventListener("click", () => dialog.close());
   confirm.addEventListener("click", () => {
     dialog.close();
@@ -131,16 +173,23 @@ function render(): void {
   const system = el("ul");
   const systemSummary = el("summary");
   const systemBox = el("details", {}, systemSummary, system);
-  const noPorts = el("p", { className: "detail" }, t("noPorts"));
+  const empty = el("p", { className: "detail" });
+  const search = el("input", { type: "search", placeholder: t("searchPorts") });
+  search.setAttribute("aria-label", t("searchPorts"));
 
-  const portRow = (p: api.PortEntry) => {
-    const row = el("li", {}, el("code", {}, `:${p.port}`), el("span", { className: "name", title: `PID ${p.pid}` }, p.name));
-    if (!p.protected) {
-      const end = el("button", { type: "button" }, t("end"));
-      end.setAttribute("aria-label", `${t("end")} ${p.name} :${p.port}`);
+  const portRow = (g: PortGroup) => {
+    const list = g.ports.map((p) => `:${p}`).join("  ");
+    const row = el(
+      "li",
+      {},
+      el("span", { className: "text" }, el("span", { className: "name", title: `PID ${g.pid}` }, g.name), el("code", { title: list }, list)),
+    );
+    if (!g.protected) {
+      const end = el("button", { type: "button", className: "end" }, t("end"));
+      end.setAttribute("aria-label", `${t("end")} ${g.name} ${list}`);
       end.addEventListener("click", () => {
-        target = p;
-        dialogProcess.textContent = `${p.name} · PID ${p.pid} · :${p.port}`;
+        target = g;
+        setText(dialogProcess, `${g.name} · PID ${g.pid} · ${list}`);
         dialog.showModal();
       });
       row.append(end);
@@ -148,68 +197,68 @@ function render(): void {
     return row;
   };
 
+  let groups: PortGroup[] = [];
   let shown = "";
+  const showPorts = () => {
+    const visible = filterGroups(groups, search.value);
+    const key = JSON.stringify(visible);
+    if (key !== shown) {
+      shown = key; // rebuilding only on change keeps keyboard focus in place
+      const others = visible.filter((g) => g.protected);
+      own.replaceChildren(...visible.filter((g) => !g.protected).map(portRow));
+      system.replaceChildren(...others.map(portRow));
+      setText(systemSummary, `${t("systemPorts")} (${others.length})`);
+      systemBox.hidden = others.length === 0;
+    }
+    empty.hidden = own.childElementCount > 0 || (search.value !== "" && !systemBox.hidden);
+    setText(empty, t(search.value ? "noMatch" : "noPorts"));
+  };
+  search.addEventListener("input", showPorts);
   updatePorts = (ports) => {
-    const key = JSON.stringify(ports);
-    if (key === shown) return; // keeps keyboard focus where it is
-    shown = key;
-    const mine = ports.filter((p) => !p.protected);
-    const others = ports.filter((p) => p.protected);
-    own.replaceChildren(...mine.map(portRow));
-    system.replaceChildren(...others.map(portRow));
-    systemSummary.textContent = `${t("systemPorts")} (${others.length})`;
-    systemBox.hidden = others.length === 0;
-    noPorts.hidden = mine.length > 0;
+    groups = groupPorts(ports);
+    showPorts();
   };
 
+  const share = (used: number | null, total: number | null) => (used !== null && total ? (used / total) * 100 : null);
   update = ({ metrics: m, ...state }) => {
-    cpu.value.textContent = formatPercent(m.cpu_percent);
-    cpu.detail.textContent = formatTemp(m.zone_c, true);
-    gpu.value.textContent = formatPercent(m.gpu_percent);
-    gpu.detail.textContent = formatTemp(m.gpu_c, false);
-    const share = (used: number | null, total: number | null) => (used !== null && total ? (used / total) * 100 : null);
-    ram.value.textContent = formatPercent(share(m.ram_used, m.ram_total));
-    ram.detail.textContent = formatUsage(m.ram_used, m.ram_total);
-    disk.value.textContent = formatPercent(share(m.disk_used, m.disk_total));
-    disk.detail.textContent = formatUsage(m.disk_used, m.disk_total);
-    battery.value.textContent = formatPercent(m.battery_percent);
-    battery.detail.textContent = t(m.on_ac ? "pluggedIn" : "onBattery");
+    cpu.set(m.cpu_percent, m.zone_c);
+    gpu.set(m.gpu_percent, m.gpu_c);
+    ram.set(share(m.ram_used, m.ram_total), formatUsage(m.ram_used, m.ram_total));
+    disk.set(share(m.disk_used, m.disk_total), formatUsage(m.disk_used, m.disk_total));
+    const low = m.battery_percent !== null && m.battery_percent <= LOW_BATTERY && !m.on_ac;
+    battery.set(m.battery_percent, t(m.on_ac ? "pluggedIn" : "onBattery"), low);
     screen.set(state.screen);
     lid.set(state.lid);
+    document.body.classList.toggle("awake", state.screen.on || state.lid.on);
     lidWarning.hidden = !state.lid.on;
     heatWarning.hidden = !state.lid.on || state.heat_guard;
     notice.hidden = state.notice === null;
-    noticeText.textContent = state.notice ? t(state.notice) : "";
+    setText(noticeText, state.notice ? t(state.notice) : "");
   };
 
-  const languageSelect = el(
-    "select",
-    { className: "language" },
-    el("option", { value: "pt" }, "Português"),
-    el("option", { value: "en" }, "English"),
-  );
-  languageSelect.value = language;
-  languageSelect.setAttribute("aria-label", t("language"));
-  languageSelect.addEventListener("change", () => {
-    language = languageSelect.value as Language;
+  const switchLanguage = el("button", { type: "button", className: "language", title: t("switchLanguage") }, language.toUpperCase());
+  switchLanguage.setAttribute("aria-label", t("switchLanguage"));
+  switchLanguage.addEventListener("click", () => {
+    language = language === "pt" ? "en" : "pt";
     localStorage.setItem(LANGUAGE_KEY, language);
     render();
     void refresh();
   });
 
   document.querySelector("#app")!.replaceChildren(
-    el("header", {}, el("h1", {}, "Notivago"), languageSelect),
+    el("header", {}, el("span", { className: "eyes" }, el("i"), el("i")), el("h1", {}, "Notivago"), switchLanguage),
     notice,
     error,
-    el("section", { className: "tiles" }, cpu.node, gpu.node, ram.node, disk.node, battery.node),
+    el("section", { className: "gauges" }, cpu.node, gpu.node),
+    el("section", { className: "meters" }, ram.node, disk.node, battery.node),
     el("section", { className: "modes" }, screen.node, lid.node, lidWarning, heatWarning),
-    el("section", { className: "ports" }, el("h2", {}, t("ports")), noPorts, own, systemBox),
+    el("section", { className: "ports" }, el("h2", {}, t("ports")), el("label", { className: "search" }, icon("search"), search), empty, own, systemBox),
     dialog,
   );
 }
 
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && !document.querySelector("dialog[open]")) void getCurrentWindow().hide();
+  if (e.key === "Escape" && !document.querySelector("dialog[open]")) void api.hidePanel();
 });
 document.addEventListener("visibilitychange", () => void refresh());
 window.addEventListener("focus", () => void refresh());
