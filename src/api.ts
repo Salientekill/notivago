@@ -47,7 +47,7 @@ export interface PortEntry {
 
 export interface Settings {
   autostart: boolean;
-  phone: { paired: string | null; pairing: number | null };
+  phone: { paired: string | null; pairing: number | null; servers: string[] };
 }
 
 export interface PairingCode {
@@ -57,6 +57,19 @@ export interface PairingCode {
 
 export const getSettings = () => invoke<Settings>("get_settings");
 export const setAutostart = (on: boolean) => invoke<void>("set_autostart", { on });
+export interface ServerLogin {
+  host: string;
+  port: number;
+  user: string;
+  password: string;
+  key_file: string;
+}
+
+/** Without a place, the public server. */
+export const setServer = (place: string | null, backup: boolean) => invoke<void>("set_server", { place, backup });
+export const serverIdentity = (host: string, port: number) => invoke<string>("server_identity", { host, port });
+export const serverRun = (login: ServerLogin, identity: string, action: "check" | "install" | "remove") =>
+  invoke<Record<string, string>>("server_run", { login, identity, action });
 export const startPairing = () => invoke<PairingCode>("start_pairing");
 export const unpair = () => invoke<void>("unpair");
 export const getState = () => invoke<AppState>("get_state");

@@ -2,6 +2,7 @@ import * as api from "./api";
 import { el, icon, setText, svg } from "./dom";
 import { formatRemaining } from "./format";
 import { t } from "./i18n";
+import { serverSteps } from "./server";
 
 const REFRESH_MS = 1000;
 
@@ -26,6 +27,7 @@ export function settingsDialog() {
   node.setAttribute("aria-labelledby", "settings-title");
 
   let code: api.PairingCode | null = null;
+  let choosing = false;
   let shown = "";
   let timer = 0;
   const left = el("span", { className: "detail" });
@@ -50,28 +52,42 @@ export function settingsDialog() {
     await api.unpair();
   };
 
-  const draw = (state: string, name: string | null) => {
+  const choose = async () => {
+    choosing = true;
+  };
+  const draw = (state: string, name: string | null, servers: string[]) => {
+    if (state === "choosing") {
+      return [
+        serverSteps(() => {
+          choosing = false;
+          void refresh().catch(console.error);
+        }),
+      ];
+    }
+    const via = el("p", { className: "detail" }, `${t("via")} ${servers.join(", ")}`);
     if (state === "paired") {
-      return [el("div", { className: "row" }, el("span", { className: "badge" }, icon("phone")), el("span", { className: "text" }, el("b", {}, name ?? ""), el("span", { className: "detail" }, t("connected"))), button(t("disconnect"), stop))];
+      return [el("div", { className: "row" }, el("span", { className: "badge" }, icon("phone")), el("span", { className: "text" }, el("b", {}, name ?? ""), el("span", { className: "detail" }, t("connected"))), button(t("disconnect"), stop)), via];
     }
     if (state === "pairing" && code) {
       const box = svg("svg", { viewBox: `-3 -3 ${code.size + 6} ${code.size + 6}`, class: "qr", role: "img", "aria-label": "QR code" }, svg("path", { d: code.path }));
       return [el("p", {}, t("scan")), box, el("div", { className: "row" }, left, button(t("cancel"), stop))];
     }
-    return [el("b", {}, t("phone")), el("p", { className: "detail" }, t("phoneOff")), button(t("connectPhone"), async () => (code = await api.startPairing()), "primary")];
+    const intro = [el("b", {}, t("phone")), el("p", { className: "detail" }, t("phoneOff"))];
+    if (servers.length === 0) return [...intro, button(t("connectPhone"), choose, "primary")];
+    return [...intro, button(t("connectPhone"), async () => (code = await api.startPairing()), "primary"), via, button(t("changeServer"), choose, "link")];
   };
 
   async function refresh(): Promise<void> {
     const s = await api.getSettings();
     autostart.checked = s.autostart;
-    const { paired, pairing } = s.phone;
+    const { paired, pairing, servers } = s.phone;
     if (pairing === null) code = null;
-    const state = paired !== null ? "paired" : pairing !== null && code ? "pairing" : "off";
+    const state = choosing ? "choosing" : paired !== null ? "paired" : pairing !== null && code ? "pairing" : "off";
     setText(left, `${t("codeExpires")} ${formatRemaining(pairing)}`);
-    const key = `${state} ${paired} ${code?.path.length}`;
+    const key = `${state} ${paired} ${code?.path.length} ${servers}`;
     if (key !== shown) {
       shown = key;
-      phone.replaceChildren(...draw(state, paired));
+      phone.replaceChildren(...draw(state, paired, servers));
     }
   }
 
@@ -79,6 +95,8 @@ export function settingsDialog() {
   close.addEventListener("click", () => node.close());
   node.addEventListener("close", () => {
     clearInterval(timer);
+    choosing = false;
+    shown = "";
     if (code) void stop(); // a code nobody is looking at should not stay valid
   });
   return {

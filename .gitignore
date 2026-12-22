@@ -6,3 +6,4 @@ src-tauri/gen/schemas/
 .env
 .env.*
 *.log
+src-tauri/resources/

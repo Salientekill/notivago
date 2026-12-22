@@ -6,6 +6,7 @@ pub mod crypto;
 pub mod link;
 pub mod message;
 pub mod relay;
+pub mod setup;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};

@@ -110,4 +110,13 @@ button.language { display: grid; place-items: center; height: 28px; }
 .phone { display: grid; gap: 10px; justify-items: stretch; }
 .primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; padding: 7px 12px; }
 .qr { width: 100%; max-width: 240px; justify-self: center; background: #fff; border-radius: 8px; fill: #0c1030; shape-rendering: crispEdges; }
+.steps { display: grid; gap: 10px; }
+.steps .actions { margin-top: 2px; }
+.choice { display: grid; text-align: left; padding: 10px 12px; }
+.field { display: grid; gap: 3px; font-size: 12px; color: var(--muted); }
+.field input { font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; min-width: 0; width: 100%; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.print { display: block; padding: 8px; border-radius: 6px; background: var(--track); color: var(--text); overflow-wrap: anywhere; user-select: text; }
+.link { border: 0; background: none; padding: 2px 0; color: var(--accent); justify-self: start; }
+button:disabled, input:disabled { opacity: 0.55; cursor: default; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

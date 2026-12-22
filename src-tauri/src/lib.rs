@@ -247,6 +247,8 @@ pub fn run() {
             kill_process,
             settings::get_settings,
             settings::set_server,
+            settings::server_identity,
+            settings::server_run,
             settings::start_pairing,
             settings::unpair,
             settings::set_autostart

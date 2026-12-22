@@ -5,7 +5,19 @@ on:
 permissions:
   contents: write
 jobs:
+  # The program for the user's own server travels inside the app.
+  relay:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup target add x86_64-unknown-linux-musl && cargo test --locked && cargo build --locked --release --target x86_64-unknown-linux-musl
+        working-directory: relay
+      - uses: actions/upload-artifact@v4
+        with:
+          name: relay
+          path: relay/target/x86_64-unknown-linux-musl/release/notivago-relay
   build:
+    needs: relay
     strategy:
       matrix:
         include:
@@ -23,7 +35,11 @@ jobs:
           for i in 1 2 3; do timeout 90 sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=15 update && break; done
           sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=15 install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev patchelf xdg-utils
       - run: npm ci
-      - run: npx tauri build --bundles ${{ matrix.bundles }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: relay
+          path: src-tauri/resources
+      - run: npx tauri build --bundles ${{ matrix.bundles }} --config src-tauri/tauri.release.json
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.os }}
@@ -40,6 +56,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: files
+          pattern: "*-*"
       - run: |
           mkdir out && find files -type f -exec mv {} out/ \;
           (cd out && sha256sum * > SHA256SUMS.txt)

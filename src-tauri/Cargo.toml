@@ -27,6 +27,8 @@ tauri-plugin-single-instance = "2"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
 tauri-plugin-autostart = "2"
+russh = { version = "0.66.2", default-features = false, features = ["ring"] }
+tokio = { version = "1.55.0", features = ["rt", "net", "time", "io-util"] }
 
 [profile.release]
 codegen-units = 1
