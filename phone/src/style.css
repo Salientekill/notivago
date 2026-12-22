@@ -93,3 +93,8 @@ dialog p { margin-bottom: 8px; }
 .scanner .frame { width: min(70vw, 320px); aspect-ratio: 1; border: 3px solid #35e0ee; border-radius: 24px; box-shadow: 0 0 0 200vmax rgb(0 0 0 / 45%); }
 .scanner p, .scanner button { position: relative; z-index: 1; }
 .scanner button { align-self: start; background: #fff; color: #14163a; padding: 12px 24px; }
+
+/* Behind the system's own bars, so that nothing scrolls under their icons. */
+body::before, body::after { content: ""; position: fixed; z-index: 1; inset-inline: 0; background: var(--bg); pointer-events: none; }
+body::before { top: 0; height: env(safe-area-inset-top); }
+body::after { bottom: 0; height: env(safe-area-inset-bottom); }
