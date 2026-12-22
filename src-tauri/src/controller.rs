@@ -1,0 +1,395 @@
+//! Joins the timers, the safety rules and the lid backup. Knows nothing about
+//! Tauri; `tick` returns the lid action the caller must run, if any.
+
+use serde::Serialize;
+
+use crate::lid::{DO_NOTHING, LidManager, PowerConfig};
+use crate::session::{Guard, KeepFor, Readings, StopReason, Timer};
+
+/// Holds the screen or the system awake while the returned lock is alive.
+pub trait Platform {
+    type Lock;
+    fn screen_lock(&self) -> Result<Self::Lock, String>;
+    fn system_lock(&self) -> Result<Self::Lock, String>;
+}
+
+#[derive(Serialize, Clone, Copy, PartialEq, Debug)]
+pub struct Keep {
+    pub on: bool,
+    pub remaining: Option<u64>,
+}
+
+#[derive(Serialize, Clone, Copy, PartialEq, Debug)]
+pub enum Notice {
+    StoppedLowBattery,
+    StoppedOverheat,
+    TimeUp,
+    RestoredAfterCrash,
+    BackupCorrupt,
+    RestoreFailed,
+}
+
+pub struct Controller<P: PowerConfig, F: Platform> {
+    lid: LidManager<P>,
+    platform: F,
+    screen: Option<(Timer, F::Lock)>,
+    lid_mode: Option<(Timer, F::Lock)>,
+    guard: Guard,
+    lid_closed: bool,
+    pub notice: Option<Notice>,
+}
+
+impl<P: PowerConfig, F: Platform> Controller<P, F> {
+    /// Undoes whatever a crashed run left behind before doing anything else.
+    pub fn new(mut lid: LidManager<P>, platform: F) -> Self {
+        let notice = match lid.restore() {
+            Ok(None) => None,
+            Ok(Some(_)) => Some(Notice::RestoredAfterCrash),
+            Err(_) if lid.original().is_some() => Some(Notice::RestoreFailed),
+            Err(_) => Some(Notice::BackupCorrupt),
+        };
+        Self {
+            lid,
+            platform,
+            screen: None,
+            lid_mode: None,
+            guard: Guard::new(),
+            lid_closed: false,
+            notice,
+        }
+    }
+
+    pub fn set_screen(&mut self, now: u64, keep: Option<KeepFor>) -> Result<(), String> {
+        self.screen = match keep {
+            Some(keep) => Some((Timer::start(now, keep), self.platform.screen_lock()?)),
+            None => None,
+        };
+        Ok(())
+    }
+
+    pub fn set_lid(&mut self, now: u64, keep: Option<KeepFor>, r: &Readings) -> Result<(), String> {
+        let Some(keep) = keep else {
+            return self.stop_lid(None);
+        };
+        if let Some(reason) = Guard::new().check(now, r) {
+            let notice = notice_for(reason);
+            let _ = self.stop_lid(Some(notice));
+            return Err(format!("{notice:?}"));
+        }
+        let lock = self.platform.system_lock()?;
+        if let Err(e) = self.lid.enable() {
+            let _ = self.stop_lid(None);
+            return Err(e);
+        }
+        self.guard = Guard::new();
+        self.notice = None;
+        self.lid_mode = Some((Timer::start(now, keep), lock));
+        Ok(())
+    }
+
+    pub fn set_lid_closed(&mut self, closed: bool) {
+        self.lid_closed = closed;
+    }
+
+    #[must_use]
+    pub fn tick(&mut self, now: u64, r: &Readings) -> Option<u32> {
+        if self.screen.as_ref().is_some_and(|(t, _)| t.expired(now)) {
+            self.screen = None;
+        }
+        let Some((timer, _)) = &self.lid_mode else {
+            if self.lid.original().is_some() {
+                let _ = self.stop_lid(None); // an earlier restore failed: retry
+            }
+            return None;
+        };
+        let expired = timer.expired(now).then_some(StopReason::Expired);
+        let Some(reason) = self.guard.check(now, r).or(expired) else {
+            let _ = self.lid.follow_scheme(); // retried on the next cycle
+            return None;
+        };
+        // Windows ignores a restored setting while the lid is already closed,
+        // so the original action has to be run by hand.
+        let original = self.lid.original();
+        let _ = self.stop_lid(Some(notice_for(reason)));
+        original
+            .filter(|_| self.lid_closed)
+            .map(|b| if r.on_ac { b.ac } else { b.dc })
+            .filter(|action| *action != DO_NOTHING)
+    }
+
+    fn stop_lid(&mut self, notice: Option<Notice>) -> Result<(), String> {
+        self.lid_mode = None;
+        let result = self.lid.restore().map(|_| ());
+        if result.is_err() {
+            self.notice = Some(Notice::RestoreFailed);
+        } else if notice.is_some() || self.notice == Some(Notice::RestoreFailed) {
+            self.notice = notice;
+        }
+        result
+    }
+
+    /// Restores everything without sleeping: used on quit and on logoff.
+    pub fn shutdown(&mut self) {
+        self.screen = None;
+        let _ = self.stop_lid(None);
+    }
+
+    pub fn screen_state(&self, now: u64) -> Keep {
+        keep_state(self.screen.as_ref().map(|(t, _)| t), now)
+    }
+
+    pub fn lid_state(&self, now: u64) -> Keep {
+        keep_state(self.lid_mode.as_ref().map(|(t, _)| t), now)
+    }
+}
+
+fn keep_state(timer: Option<&Timer>, now: u64) -> Keep {
+    Keep { on: timer.is_some(), remaining: timer.and_then(|t| t.remaining(now)) }
+}
+
+fn notice_for(reason: StopReason) -> Notice {
+    match reason {
+        StopReason::Expired => Notice::TimeUp,
+        StopReason::LowBattery => Notice::StoppedLowBattery,
+        StopReason::Overheat => Notice::StoppedOverheat,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::{Cell, RefCell};
+    use std::path::PathBuf;
+    use std::rc::Rc;
+    use tempfile::TempDir;
+
+    #[derive(Default)]
+    struct World {
+        lid: Cell<(u32, u32)>,
+        scheme: RefCell<String>,
+        fail_writes: Cell<bool>,
+        fail_locks: Cell<bool>,
+        locks: Rc<Cell<i32>>,
+    }
+
+    #[derive(Clone)]
+    struct Fake(Rc<World>);
+
+    impl PowerConfig for Fake {
+        fn active_scheme(&self) -> Result<String, String> {
+            Ok(self.0.scheme.borrow().clone())
+        }
+        fn read_lid(&self, _: &str) -> Result<(u32, u32), String> {
+            Ok(self.0.lid.get())
+        }
+        fn write_lid(&self, _: &str, ac: u32, dc: u32) -> Result<(), String> {
+            if self.0.fail_writes.get() {
+                return Err("denied".into());
+            }
+            self.0.lid.set((ac, dc));
+            Ok(())
+        }
+    }
+
+    struct FakeLock(Rc<Cell<i32>>);
+    impl Drop for FakeLock {
+        fn drop(&mut self) {
+            self.0.set(self.0.get() - 1);
+        }
+    }
+
+    impl Fake {
+        fn lock(&self) -> Result<FakeLock, String> {
+            if self.0.fail_locks.get() {
+                return Err("no lock".into());
+            }
+            self.0.locks.set(self.0.locks.get() + 1);
+            Ok(FakeLock(self.0.locks.clone()))
+        }
+    }
+
+    impl Platform for Fake {
+        type Lock = FakeLock;
+        fn screen_lock(&self) -> Result<FakeLock, String> {
+            self.lock()
+        }
+        fn system_lock(&self) -> Result<FakeLock, String> {
+            self.lock()
+        }
+    }
+
+    struct Setup {
+        world: Rc<World>,
+        dir: TempDir,
+    }
+
+    impl Setup {
+        /// Original lid action: 1 (sleep) plugged in, 2 (hibernate) on battery.
+        fn new() -> Self {
+            let world = World::default();
+            world.lid.set((1, 2));
+            *world.scheme.borrow_mut() = "A".into();
+            Self { world: Rc::new(world), dir: TempDir::new().unwrap() }
+        }
+        fn path(&self) -> PathBuf {
+            self.dir.path().join("lid.json")
+        }
+        fn controller(&self) -> Controller<Fake, Fake> {
+            let fake = Fake(self.world.clone());
+            Controller::new(LidManager::new(fake.clone(), self.path()), fake)
+        }
+    }
+
+    fn plugged() -> Readings {
+        Readings { battery_percent: Some(80), on_ac: true, ..Default::default() }
+    }
+    fn unplugged(percent: u8) -> Readings {
+        Readings { battery_percent: Some(percent), on_ac: false, ..Default::default() }
+    }
+
+    #[test]
+    fn time_up_with_lid_closed_restores_and_sleeps_once() {
+        let s = Setup::new();
+        let mut c = s.controller();
+        c.set_lid(0, Some(KeepFor::OneHour), &plugged()).unwrap();
+        assert_eq!(s.world.lid.get(), (0, 0));
+        c.set_lid_closed(true);
+        assert_eq!(c.tick(3599, &plugged()), None);
+        assert_eq!(c.tick(3600, &plugged()), Some(1));
+        assert_eq!(s.world.lid.get(), (1, 2));
+        assert_eq!(s.world.locks.get(), 0);
+        assert_eq!(c.notice, Some(Notice::TimeUp));
+        assert_eq!(c.tick(3602, &plugged()), None);
+    }
+
+    #[test]
+    fn time_up_with_lid_open_does_not_sleep() {
+        let s = Setup::new();
+        let mut c = s.controller();
+        c.set_lid(0, Some(KeepFor::OneHour), &plugged()).unwrap();
+        assert_eq!(c.tick(3600, &plugged()), None);
+        assert_eq!(s.world.lid.get(), (1, 2));
+        assert!(!c.lid_state(3600).on);
+    }
+
+    #[test]
+    fn low_battery_uses_the_battery_action() {
+        let s = Setup::new();
+        let mut c = s.controller();
+        c.set_lid(0, Some(KeepFor::UntilOff), &unplugged(50)).unwrap();
+        c.set_lid_closed(true);
+        assert_eq!(c.tick(10, &unplugged(20)), Some(2));
+        assert_eq!(c.notice, Some(Notice::StoppedLowBattery));
+    }
+
+    #[test]
+    fn overheating_stops_the_lid_mode() {
+        let s = Setup::new();
+        let mut c = s.controller();
+        let hot = Readings { gpu_c: Some(90.0), ..plugged() };
+        c.set_lid(0, Some(KeepFor::UntilOff), &plugged()).unwrap();
+        c.set_lid_closed(true);
+        assert_eq!(c.tick(10, &hot), None);
+        assert_eq!(c.tick(40, &hot), Some(1));
+        assert_eq!(c.notice, Some(Notice::StoppedOverheat));
+    }
+
+    #[test]
+    fn overheating_still_sleeps_when_restore_fails() {
+        let s = Setup::new();
+        let mut c = s.controller();
+        let hot = Readings { gpu_c: Some(90.0), ..plugged() };
+        c.set_lid(0, Some(KeepFor::UntilOff), &plugged()).unwrap();
+        c.set_lid_closed(true);
+        s.world.fail_writes.set(true);
+        assert_eq!(c.tick(10, &hot), None);
+        assert_eq!(c.tick(40, &hot), Some(1));
+        assert_eq!(c.notice, Some(Notice::RestoreFailed));
+        // and the restore is retried until it works
+        s.world.fail_writes.set(false);
+        assert_eq!(c.tick(50, &plugged()), None);
+        assert_eq!(s.world.lid.get(), (1, 2));
+    }
+
+    #[test]
+    fn turning_off_by_hand_never_sleeps() {
+        let s = Setup::new();
+        let mut c = s.controller();
+        c.set_lid(0, Some(KeepFor::UntilOff), &plugged()).unwrap();
+        c.set_lid_closed(true);
+        c.set_lid(5, None, &plugged()).unwrap();
+        assert_eq!(s.world.lid.get(), (1, 2));
+        assert_eq!(c.tick(6, &plugged()), None);
+    }
+
+    #[test]
+    fn shutdown_restores_everything() {
+        let s = Setup::new();
+        let mut c = s.controller();
+        c.set_lid(0, Some(KeepFor::UntilOff), &plugged()).unwrap();
+        c.set_screen(0, Some(KeepFor::UntilOff)).unwrap();
+        c.shutdown();
+        assert_eq!(s.world.lid.get(), (1, 2));
+        assert_eq!(s.world.locks.get(), 0);
+        assert!(!s.path().exists());
+    }
+
+    #[test]
+    fn refuses_to_start_on_low_battery() {
+        let s = Setup::new();
+        let mut c = s.controller();
+        assert!(c.set_lid(0, Some(KeepFor::UntilOff), &unplugged(20)).is_err());
+        assert_eq!(c.notice, Some(Notice::StoppedLowBattery));
+        assert_eq!(s.world.lid.get(), (1, 2));
+    }
+
+    #[test]
+    fn failing_to_change_the_lid_leaves_nothing_on() {
+        let s = Setup::new();
+        let mut c = s.controller();
+        s.world.fail_writes.set(true);
+        assert!(c.set_lid(0, Some(KeepFor::UntilOff), &plugged()).is_err());
+        assert!(!c.lid_state(0).on);
+        assert_eq!(s.world.locks.get(), 0);
+        assert!(!s.path().exists());
+    }
+
+    #[test]
+    fn failing_to_lock_leaves_the_lid_untouched() {
+        let s = Setup::new();
+        let mut c = s.controller();
+        s.world.fail_locks.set(true);
+        assert!(c.set_lid(0, Some(KeepFor::UntilOff), &plugged()).is_err());
+        assert_eq!(s.world.lid.get(), (1, 2));
+    }
+
+    #[test]
+    fn restores_and_reports_after_a_crash() {
+        let s = Setup::new();
+        s.controller().set_lid(0, Some(KeepFor::UntilOff), &plugged()).unwrap();
+        assert_eq!(s.world.lid.get(), (0, 0));
+        let c = s.controller();
+        assert_eq!(s.world.lid.get(), (1, 2));
+        assert_eq!(c.notice, Some(Notice::RestoredAfterCrash));
+    }
+
+    #[test]
+    fn reports_a_corrupt_backup() {
+        let s = Setup::new();
+        std::fs::write(s.path(), b"garbage").unwrap();
+        assert_eq!(s.controller().notice, Some(Notice::BackupCorrupt));
+        assert_eq!(s.world.lid.get(), (1, 2));
+    }
+
+    #[test]
+    fn screen_mode_expires_on_its_own() {
+        let s = Setup::new();
+        let mut c = s.controller();
+        c.set_screen(0, Some(KeepFor::OneHour)).unwrap();
+        assert_eq!(c.screen_state(60), Keep { on: true, remaining: Some(3540) });
+        assert_eq!(s.world.locks.get(), 1);
+        assert_eq!(c.tick(3600, &plugged()), None);
+        assert_eq!(c.screen_state(3600), Keep { on: false, remaining: None });
+        assert_eq!(s.world.locks.get(), 0);
+    }
+}
