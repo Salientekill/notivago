@@ -21,11 +21,10 @@ pub struct Code {
     path: String,
 }
 
-/// In order of preference. Anyone may run their own: NOTIVAGO_RELAY takes
-/// addresses separated by commas.
-pub fn relay_servers() -> Vec<String> {
-    let own = std::env::var("NOTIVAGO_RELAY").unwrap_or_else(|_| PUBLIC_SERVER.into());
-    own.split(',').map(|s| s.trim().trim_end_matches('/').to_string()).filter(|s| !s.is_empty()).collect()
+/// For development: addresses separated by commas instead of the saved ones.
+pub fn forced_servers() -> Option<Vec<String>> {
+    let list = std::env::var("NOTIVAGO_RELAY").ok()?;
+    Some(list.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect())
 }
 
 /// Starts with the computer unless the user turned it off. Asked only once.
@@ -52,6 +51,12 @@ pub fn set_autostart(app: AppHandle, on: bool) -> Result<(), String> {
 #[tauri::command]
 pub fn start_pairing(remote: State<Remote>) -> Result<Code, String> {
     draw(&remote.start_pairing()?)
+}
+
+/// Without an address, the public server. Async, as it waits for the network.
+#[tauri::command(async)]
+pub fn set_server(remote: State<Remote>, place: Option<String>, backup: bool) -> Result<(), String> {
+    remote.set_server(place.as_deref().unwrap_or(PUBLIC_SERVER), backup).map_err(|e| format!("{e:?}"))
 }
 
 #[tauri::command]

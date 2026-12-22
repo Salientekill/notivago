@@ -9,6 +9,20 @@ use ureq::{Agent, RequestBuilder};
 use ureq::tls::TlsConfig;
 
 pub const PUBLIC_SERVER: &str = "https://ntfy.sh";
+
+#[derive(PartialEq, Debug)]
+pub enum Trouble {
+    /// Not an address, or one without HTTPS.
+    BadAddress,
+    WrongToken,
+    Unreachable,
+}
+
+/// Tokens travel in every request, so only this computer may skip HTTPS.
+fn safe(server: &str) -> bool {
+    let host = |scheme| server.strip_prefix(scheme).map(|rest| rest.split(['/', ':']).next().unwrap_or_default());
+    host("https://").is_some_and(|h| h.contains('.') && !h.contains(char::is_whitespace)) || host("http://") == Some("127.0.0.1")
+}
 /// The server sends a sign of life every 45 seconds.
 const SILENCE: Duration = Duration::from_secs(100);
 const TIMEOUT: Duration = Duration::from_secs(15);
@@ -48,6 +62,28 @@ impl Relay {
             .into();
         let token = Some(token).filter(|t| !t.is_empty()).map(|t| format!("Bearer {t}"));
         Self { agent, server: server.trim_end_matches('/').into(), token, place: place.into() }
+    }
+
+    pub fn is_public(&self) -> bool {
+        self.server == PUBLIC_SERVER
+    }
+
+    /// The address without the token, to show on screen.
+    pub fn address(&self) -> &str {
+        self.server.split_once("://").map_or(&self.server, |(_, host)| host)
+    }
+
+    /// Asks for nothing, on a topic nobody uses, just to see the answer.
+    pub fn check(&self) -> Result<(), Trouble> {
+        if !safe(&self.server) {
+            return Err(Trouble::BadAddress);
+        }
+        let url = format!("{}/nv{}/json?poll=1", self.server, "0".repeat(32));
+        match self.sign(self.agent.get(url)).call() {
+            Ok(_) => Ok(()),
+            Err(ureq::Error::StatusCode(401 | 403)) => Err(Trouble::WrongToken),
+            Err(_) => Err(Trouble::Unreachable),
+        }
     }
 
     fn sign<B>(&self, request: RequestBuilder<B>) -> RequestBuilder<B> {
@@ -155,6 +191,16 @@ mod tests {
         let (relay, request) = server_with("", "#s3cret");
         relay.listen("t", &mut "all".into(), |_| true).unwrap();
         assert!(request.recv().unwrap().to_lowercase().contains("authorization: bearer s3cret"));
+    }
+
+    #[test]
+    fn checks_a_server_before_using_it() {
+        assert_eq!(server("").0.check(), Ok(()));
+        assert_eq!(Relay::new("http://127.0.0.1:9#t").check(), Err(Trouble::Unreachable));
+        for bad in ["", "relay", "http://relay.example.com#t", "https://", "https://a b.com", "ftp://a.com"] {
+            assert_eq!(Relay::new(bad).check(), Err(Trouble::BadAddress), "{bad}");
+        }
+        assert_eq!(Relay::new("https://relay.example.com/#t").address(), "relay.example.com");
     }
 
     #[test]

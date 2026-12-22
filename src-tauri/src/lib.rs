@@ -246,6 +246,7 @@ pub fn run() {
             list_ports,
             kill_process,
             settings::get_settings,
+            settings::set_server,
             settings::start_pairing,
             settings::unpair,
             settings::set_autostart
@@ -258,8 +259,8 @@ pub fn run() {
                 metrics: Mutex::default(),
                 wake: Mutex::new(wake),
             });
-            let phone = app.path().app_data_dir()?.join("phone.bin");
-            app.manage(Remote::open(&settings::relay_servers(), phone, PhoneHost(app.handle().clone())));
+            let folder = app.path().app_data_dir()?;
+            app.manage(Remote::open(&folder, settings::forced_servers(), PhoneHost(app.handle().clone())));
             settings::first_run(app.handle());
             tray::create(app.handle())?;
             if app.state::<App>().controller().notice.is_some() {
