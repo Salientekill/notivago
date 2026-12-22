@@ -1,7 +1,7 @@
 name: Relay
 on:
   push:
-    branches: [main]
+    branches: [main, remote-0.2.0]
     paths: ["relay/**", ".github/workflows/relay.yml"]
   pull_request:
     paths: ["relay/**", ".github/workflows/relay.yml"]
