@@ -3,12 +3,18 @@
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, PhysicalPosition, Window};
 
 const PANEL: &str = "panel";
+const TRAY: &str = "main";
 const MARGIN: i32 = 12;
+
+/// Eyes closed while idle, open while something is being kept awake.
+const IDLE: Image = tauri::include_image!("icons/tray-idle.png");
+const ACTIVE: Image = tauri::include_image!("icons/tray-active.png");
 
 /// Clicking the tray icon takes focus from the panel, which hides it just
 /// before the click arrives. Remembering when lets that click mean "close".
@@ -18,7 +24,8 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Abrir / Open", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Sair / Quit", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &quit])?;
-    let mut tray = TrayIconBuilder::with_id("main")
+    TrayIconBuilder::with_id(TRAY)
+        .icon(IDLE)
         .tooltip("Notivago")
         .menu(&menu)
         .show_menu_on_left_click(false)
@@ -36,12 +43,24 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
             {
                 toggle_panel(tray.app_handle());
             }
-        });
-    if let Some(icon) = app.default_window_icon() {
-        tray = tray.icon(icon.clone());
-    }
-    tray.build(app)?;
+        })
+        .build(app)?;
     Ok(())
+}
+
+pub fn set_active(app: &AppHandle, active: bool) {
+    static SHOWN: Mutex<bool> = Mutex::new(false);
+    let mut shown = SHOWN.lock().unwrap();
+    if *shown != active
+        && let Some(tray) = app.tray_by_id(TRAY)
+        && tray.set_icon(Some(if active { ACTIVE } else { IDLE })).is_ok()
+    {
+        *shown = active;
+    }
+}
+
+pub fn panel_visible(app: &AppHandle) -> bool {
+    app.get_webview_window(PANEL).is_some_and(|p| p.is_visible().unwrap_or(false))
 }
 
 fn toggle_panel(app: &AppHandle) {

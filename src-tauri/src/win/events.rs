@@ -7,7 +7,7 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Power::{POWERBROADCAST_SETTING, RegisterPowerSettingNotification};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DEVICE_NOTIFY_WINDOW_HANDLE, DefWindowProcW, DispatchMessageW, GetMessageW, MSG,
-    PBT_POWERSETTINGCHANGE, RegisterClassW, WINDOW_EX_STYLE, WM_ENDSESSION, WM_POWERBROADCAST, WNDCLASSW,
+    PBT_POWERSETTINGCHANGE, RegisterClassW, WINDOW_EX_STYLE, WM_CLOSE, WM_ENDSESSION, WM_POWERBROADCAST, WNDCLASSW,
     WS_OVERLAPPED,
 };
 use windows::core::{GUID, w};
@@ -80,6 +80,8 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, wparam: WPARAM
             }
             LRESULT(1)
         }
+        // Closing this window would silently end lid detection.
+        WM_CLOSE => LRESULT(0),
         WM_ENDSESSION if wparam.0 != 0 => {
             emit(SysEvent::SessionEnding);
             LRESULT(0)

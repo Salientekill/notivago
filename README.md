@@ -4,9 +4,9 @@
 
 Utilitário open source para Windows, feito para quem programa em notebook. Fica ao lado do relógio, mostra os dados importantes da máquina e evita que a suspensão interrompa seu trabalho.
 
-**🚧 Em desenvolvimento: ainda não há versão para baixar.**
+**🚧 Em desenvolvimento: ainda não há versão para baixar, mas já dá para compilar.**
 
-## Planejado para a primeira versão
+## O que faz
 
 - **Manter a tela ligada** por 1h, 2h ou até você desligar
 - **Funcionar com a tampa fechada**, com proteção contra calor e bateria baixa, restaurando sua configuração original depois
@@ -16,6 +16,23 @@ Utilitário open source para Windows, feito para quem programa em notebook. Fica
 - Sem administrador e sem coleta de dados
 
 Detalhes no [documento de design](docs/superpowers/specs/2026-12-22-notivago-design.md).
+
+## Limites conhecidos
+
+- A temperatura da CPU é aproximada (vem da zona térmica do Windows) e só aparece depois que o sensor variar. A da GPU exige uma placa NVIDIA.
+- A proteção desliga o modo tampa com bateria em 20% ou menos fora da tomada, ou com calor por 30 segundos (GPU a 85 °C ou zona térmica a 90 °C). Ela reduz o risco, mas não o elimina: **não guarde o notebook na mochila com o modo ligado.**
+- Se o app for encerrado à força, a configuração da tampa só volta ao original quando ele abrir de novo.
+
+## Como compilar
+
+Requisitos: Windows 10 ou 11, Node.js, Rust e Visual Studio Build Tools com C++.
+
+```powershell
+npm install
+npm run tauri dev
+```
+
+O instalador sai com `npm run tauri build`, em `src-tauri/target/release/bundle/nsis`. Testes: `npm test` e, em `src-tauri`, `cargo test`.
 
 ## Tecnologia
 

@@ -1,0 +1,25 @@
+import { expect, test } from "vitest";
+import { formatPercent, formatRemaining, formatTemp, formatUsage } from "./format";
+
+test("missing readings show a dash, never zero", () => {
+  expect(formatTemp(null, true)).toBe("—");
+  expect(formatPercent(null)).toBe("—");
+});
+test("approximate temperatures are marked", () => {
+  expect(formatTemp(50.4, true)).toBe("~50 °C");
+  expect(formatTemp(45, false)).toBe("45 °C");
+});
+test("remaining time", () => {
+  expect(formatRemaining(null)).toBe("");
+  expect(formatRemaining(3540)).toBe("59 min");
+  expect(formatRemaining(3541)).toBe("1 h 0 min");
+  expect(formatRemaining(3600)).toBe("1 h 0 min");
+  expect(formatRemaining(1)).toBe("1 min");
+});
+test("percent and usage", () => {
+  expect(formatPercent(23.4)).toBe("23%");
+  const gb = 1024 ** 3;
+  expect(formatUsage(11.5 * gb, 31.7 * gb)).toBe("11.5 / 32 GB");
+  expect(formatUsage(133.1 * gb, 475.8 * gb)).toBe("133 / 476 GB");
+  expect(formatUsage(null, 31.7 * gb)).toBe("—");
+});
