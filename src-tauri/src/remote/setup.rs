@@ -74,6 +74,12 @@ pub fn valid_host(host: &str) -> bool {
         && host.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
 }
 
+/// On a thread of its own: the caller may already be inside a runtime, which
+/// cannot hold another one.
+fn wait_for<T: Send>(work: impl Future<Output = T> + Send) -> T {
+    std::thread::scope(|s| s.spawn(|| runtime().block_on(work)).join()).expect("the work does not panic")
+}
+
 fn runtime() -> tokio::runtime::Runtime {
     tokio::runtime::Builder::new_current_thread().enable_all().build().expect("system resources")
 }
@@ -92,7 +98,7 @@ pub fn identity(host: &str, port: u16) -> Result<String, Failure> {
     if !valid_host(host) {
         return Err(Failure::BadAddress);
     }
-    runtime().block_on(knock(host, port, None)).1.ok_or(Failure::Unreachable)
+    wait_for(knock(host, port, None)).1.ok_or(Failure::Unreachable)
 }
 
 /// `program` is the relay to install. The answers are the installer's own.
@@ -100,7 +106,7 @@ pub fn run(login: &Login, identity: &str, action: Action, program: &[u8]) -> Res
     if !valid_host(&login.host) {
         return Err(Failure::BadAddress);
     }
-    runtime().block_on(async {
+    wait_for(async {
         let (session, seen) = knock(&login.host, login.port, Some(identity.into())).await;
         let mut session = match (session, seen) {
             (Some(session), _) => session,
@@ -179,6 +185,16 @@ mod tests {
             assert!(!valid_host(bad), "{bad:?}");
         }
         assert_eq!(identity("a.b;reboot", 22), Err(Failure::BadAddress));
+    }
+
+    /// The panel's commands already run inside the app's own runtime.
+    #[test]
+    fn works_from_inside_the_app() {
+        let print = runtime().block_on(async { identity("127.0.0.1", 9) });
+        assert_eq!(print, Err(Failure::Unreachable));
+        let login = Login { host: "127.0.0.1".into(), port: 9, user: "root".into(), password: None, key: None };
+        let result = runtime().block_on(async { run(&login, "SHA256:x", Action::Check, &[]) });
+        assert_eq!(result, Err(Failure::Unreachable));
     }
 
     #[test]
