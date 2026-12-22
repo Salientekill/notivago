@@ -7,6 +7,8 @@ pub const LOW_BATTERY_PERCENT: u8 = 20;
 pub const GPU_LIMIT_C: f32 = 85.0;
 pub const ZONE_LIMIT_C: f32 = 95.0;
 pub const HEAT_SECONDS: u64 = 30;
+/// How long a sensor may fail before its heat count starts over.
+const SENSOR_GAP_SECONDS: u64 = 10;
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
 pub enum KeepFor {
@@ -54,9 +56,29 @@ pub enum StopReason {
     Overheat,
 }
 
+/// Since when, and until when, one sensor has been over its limit.
+#[derive(Default)]
+struct Heat {
+    span: Option<(u64, u64)>,
+}
+
+impl Heat {
+    fn too_long(&mut self, now: u64, reading: Option<f32>, limit: f32) -> bool {
+        let hot = reading.is_some_and(|c| c >= limit);
+        self.span = match self.span {
+            _ if hot => Some((self.span.map_or(now, |(since, _)| since), now)),
+            // Silence says nothing about the temperature: wait a little.
+            Some((_, last)) if reading.is_none() && now.saturating_sub(last) <= SENSOR_GAP_SECONDS => self.span,
+            _ => None,
+        };
+        hot && self.span.is_some_and(|(since, _)| now.saturating_sub(since) >= HEAT_SECONDS)
+    }
+}
+
 #[derive(Default)]
 pub struct Guard {
-    hot_since: Option<u64>,
+    gpu: Heat,
+    zone: Heat,
 }
 
 impl Guard {
@@ -65,11 +87,9 @@ impl Guard {
     }
 
     pub fn check(&mut self, now: u64, r: &Readings) -> Option<StopReason> {
-        let hot = r.gpu_c.is_some_and(|c| c >= GPU_LIMIT_C)
-            || r.zone_c.is_some_and(|c| c >= ZONE_LIMIT_C);
-        if !hot {
-            self.hot_since = None;
-        } else if now.saturating_sub(*self.hot_since.get_or_insert(now)) >= HEAT_SECONDS {
+        let gpu = self.gpu.too_long(now, r.gpu_c, GPU_LIMIT_C);
+        let zone = self.zone.too_long(now, r.zone_c, ZONE_LIMIT_C);
+        if gpu || zone {
             return Some(StopReason::Overheat);
         }
         if !r.on_ac && r.battery_percent.is_some_and(|p| p <= LOW_BATTERY_PERCENT) {
@@ -151,6 +171,26 @@ mod tests {
         assert_eq!(guard.check(60, &heat(None, Some(94.9))), None);
         guard.check(100, &heat(None, Some(95.0)));
         assert_eq!(guard.check(130, &heat(None, Some(95.0))), Some(StopReason::Overheat));
+    }
+
+    #[test]
+    fn a_short_sensor_failure_keeps_the_count() {
+        let mut guard = Guard::new();
+        let hot = heat(Some(90.0), Some(60.0));
+        assert_eq!(guard.check(0, &hot), None);
+        assert_eq!(guard.check(18, &hot), None);
+        assert_eq!(guard.check(26, &heat(None, Some(60.0))), None);
+        assert_eq!(guard.check(30, &hot), Some(StopReason::Overheat));
+    }
+
+    #[test]
+    fn a_long_sensor_failure_restarts_the_count() {
+        let mut guard = Guard::new();
+        let hot = heat(Some(90.0), None);
+        assert_eq!(guard.check(0, &hot), None);
+        assert_eq!(guard.check(11, &heat(None, None)), None);
+        assert_eq!(guard.check(30, &hot), None);
+        assert_eq!(guard.check(60, &hot), Some(StopReason::Overheat));
     }
 
     #[test]

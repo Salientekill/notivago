@@ -6,6 +6,11 @@ use serde::Serialize;
 use crate::lid::{DO_NOTHING, HIBERNATE, LidManager, PowerConfig, SHUT_DOWN, SLEEP};
 use crate::session::{Guard, KeepFor, Readings, StopReason, Timer};
 
+/// Cycles are at most 10 seconds apart; a longer gap means the laptop slept.
+const SLEPT_SECONDS: u64 = 30;
+/// Time for Windows or Linux to tell that the lid was opened after waking up.
+const SETTLE_SECONDS: u64 = 10;
+
 /// Holds the screen or the system awake while the returned lock is alive.
 pub trait Platform {
     type Lock;
@@ -63,7 +68,10 @@ pub struct Controller<P: PowerConfig, F: Platform> {
     screen: Option<(Timer, F::Lock)>,
     lid_mode: Option<(Timer, F::Lock)>,
     guard: Guard,
-    lid_closed: bool,
+    /// Unknown until the system tells.
+    lid_closed: Option<bool>,
+    last_tick: Option<u64>,
+    settle_until: u64,
     pending: Option<Pending>,
     pub notice: Option<Notice>,
 }
@@ -84,7 +92,9 @@ impl<P: PowerConfig, F: Platform> Controller<P, F> {
             screen: None,
             lid_mode: None,
             guard: Guard::new(),
-            lid_closed: false,
+            lid_closed: None,
+            last_tick: None,
+            settle_until: 0,
             pending: None,
             notice,
         }
@@ -118,8 +128,13 @@ impl<P: PowerConfig, F: Platform> Controller<P, F> {
         Ok(())
     }
 
+    /// False when the system never told where the lid is.
+    pub fn lid_known(&self) -> bool {
+        self.lid_closed.is_some()
+    }
+
     pub fn set_lid_closed(&mut self, closed: bool) {
-        self.lid_closed = closed;
+        self.lid_closed = Some(closed);
         if !closed {
             self.pending = None;
         }
@@ -129,6 +144,14 @@ impl<P: PowerConfig, F: Platform> Controller<P, F> {
     /// `action_result`.
     #[must_use]
     pub fn tick(&mut self, now: u64, r: &Readings) -> Option<u32> {
+        if self.last_tick.is_some_and(|last| now.saturating_sub(last) > SLEPT_SECONDS) {
+            self.guard = Guard::new(); // heat from before says nothing now
+            self.settle_until = now + SETTLE_SECONDS;
+        }
+        self.last_tick = Some(now);
+        if now < self.settle_until && self.lid_closed != Some(false) {
+            return None; // the lid may be opening right now
+        }
         self.apply_rules(now, r);
         self.pending.as_mut().map(Pending::step)
     }
@@ -153,14 +176,16 @@ impl<P: PowerConfig, F: Platform> Controller<P, F> {
         let original = self.lid.original();
         let _ = self.stop_lid(Some(notice_for(reason)));
         let urgent = reason != StopReason::Expired;
-        if self.lid_closed && urgent {
+        // Without knowing, sleep only when staying awake could do harm.
+        let may_be_closed = self.lid_closed.unwrap_or(urgent);
+        if may_be_closed && urgent {
             self.screen = None; // it would also keep the laptop awake
         }
         self.pending = original
-            .filter(|_| self.lid_closed)
+            .filter(|_| may_be_closed)
             .map(|b| if r.on_ac { b.ac } else { b.dc })
             .filter(|action| *action != DO_NOTHING)
-            .map(|action| Pending::new(action, urgent));
+            .map(|action| Pending::new(action, urgent && self.lid_closed == Some(true)));
     }
 
     /// Tells how the action returned by `tick` went.
@@ -311,6 +336,66 @@ mod tests {
         Readings { battery_percent: Some(percent), on_ac: false, ..Default::default() }
     }
 
+    /// Runs the regular cycles in `from..to`, expecting nothing to happen.
+    fn pass(c: &mut Controller<Fake, Fake>, from: u64, to: u64) {
+        for now in (from..to).step_by(10) {
+            assert_eq!(c.tick(now, &plugged()), None);
+        }
+    }
+
+    #[test]
+    fn waking_up_with_the_time_over_waits_for_the_lid() {
+        let s = Setup::new();
+        let mut c = s.controller();
+        c.set_lid(0, Some(KeepFor::OneHour), &plugged()).unwrap();
+        c.set_lid_closed(true);
+        pass(&mut c, 0, 100);
+        // asleep for hours; the lid is being opened right now
+        assert_eq!(c.tick(20_000, &plugged()), None);
+        c.set_lid_closed(false);
+        assert_eq!(c.tick(20_002, &plugged()), None);
+        assert_eq!(c.tick(20_012, &plugged()), None);
+        assert!(!c.lid_state(20_012).on);
+        assert_eq!(s.world.lid.get(), (1, 2));
+    }
+
+    #[test]
+    fn waking_up_with_the_lid_still_closed_sleeps_again() {
+        let s = Setup::new();
+        let mut c = s.controller();
+        c.set_lid(0, Some(KeepFor::OneHour), &plugged()).unwrap();
+        c.set_lid_closed(true);
+        pass(&mut c, 0, 100);
+        assert_eq!(c.tick(20_000, &plugged()), None);
+        assert_eq!(c.tick(20_010, &plugged()), Some(1));
+    }
+
+    #[test]
+    fn heat_from_before_sleeping_does_not_count() {
+        let s = Setup::new();
+        let mut c = s.controller();
+        let hot = Readings { gpu_c: Some(90.0), ..plugged() };
+        c.set_lid(0, Some(KeepFor::UntilOff), &plugged()).unwrap();
+        assert_eq!(c.tick(5, &hot), None);
+        assert_eq!(c.tick(20_000, &hot), None);
+        assert!(c.lid_state(20_000).on);
+    }
+
+    #[test]
+    fn with_an_unknown_lid_only_protection_sleeps() {
+        let s = Setup::new();
+        let mut c = s.controller();
+        assert!(!c.lid_known());
+        c.set_lid(0, Some(KeepFor::UntilOff), &unplugged(50)).unwrap();
+        assert_eq!(c.tick(2, &unplugged(20)), Some(2));
+        c.action_result(true);
+        c.set_lid(10, Some(KeepFor::OneHour), &plugged()).unwrap();
+        pass(&mut c, 10, 3610);
+        assert_eq!(c.tick(3610, &plugged()), None);
+        c.set_lid_closed(false);
+        assert!(c.lid_known());
+    }
+
     #[test]
     fn time_up_with_lid_closed_restores_and_sleeps_once() {
         let s = Setup::new();
@@ -318,6 +403,7 @@ mod tests {
         c.set_lid(0, Some(KeepFor::OneHour), &plugged()).unwrap();
         assert_eq!(s.world.lid.get(), (0, 0));
         c.set_lid_closed(true);
+        pass(&mut c, 0, 3599);
         assert_eq!(c.tick(3599, &plugged()), None);
         assert_eq!(c.tick(3600, &plugged()), Some(1));
         c.action_result(true);
@@ -332,6 +418,8 @@ mod tests {
         let s = Setup::new();
         let mut c = s.controller();
         c.set_lid(0, Some(KeepFor::OneHour), &plugged()).unwrap();
+        c.set_lid_closed(false);
+        pass(&mut c, 0, 3600);
         assert_eq!(c.tick(3600, &plugged()), None);
         assert_eq!(s.world.lid.get(), (1, 2));
         assert!(!c.lid_state(3600).on);
@@ -429,6 +517,7 @@ mod tests {
         let mut c = s.controller();
         c.set_lid(0, Some(KeepFor::OneHour), &plugged()).unwrap();
         c.set_lid_closed(true);
+        pass(&mut c, 0, 3600);
         let mut actions = vec![];
         for i in 0..4 {
             actions.push(c.tick(3600 + i * 10, &plugged()));

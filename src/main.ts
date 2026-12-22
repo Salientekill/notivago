@@ -135,6 +135,7 @@ function render(): void {
   const lid = modeCard("keepLid", "keepLidHint", "lid", api.setLid);
   const lidWarning = el("p", { className: "hint warn", hidden: true }, t("lidWarning"));
   const heatWarning = el("p", { className: "hint warn", hidden: true }, t("noHeatGuard"));
+  const lidUnknown = el("p", { className: "hint warn", hidden: true }, t("lidUnknown"));
 
   const noticeText = el("span");
   const noticeClose = el("button", { type: "button", className: "plain" }, icon("close"));
@@ -232,6 +233,7 @@ function render(): void {
     document.body.classList.toggle("awake", state.screen.on || state.lid.on);
     lidWarning.hidden = !state.lid.on;
     heatWarning.hidden = !state.lid.on || state.heat_guard;
+    lidUnknown.hidden = !state.lid.on || state.lid_known;
     notice.hidden = state.notice === null;
     setText(noticeText, state.notice ? t(state.notice) : "");
   };
@@ -251,7 +253,7 @@ function render(): void {
     error,
     el("section", { className: "gauges" }, cpu.node, gpu.node),
     el("section", { className: "meters" }, ram.node, disk.node, battery.node),
-    el("section", { className: "modes" }, screen.node, lid.node, lidWarning, heatWarning),
+    el("section", { className: "modes" }, screen.node, lid.node, lidWarning, heatWarning, lidUnknown),
     el("section", { className: "ports" }, el("h2", {}, t("ports")), el("label", { className: "search" }, icon("search"), search), empty, own, systemBox),
     dialog,
   );

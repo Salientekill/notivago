@@ -2,6 +2,7 @@ mod controller;
 mod lid;
 mod metrics;
 mod ports;
+mod probe;
 mod session;
 mod tray;
 
@@ -68,6 +69,7 @@ struct AppState {
     screen: Keep,
     lid: Keep,
     heat_guard: bool,
+    lid_known: bool,
     notice: Option<Notice>,
 }
 
@@ -100,6 +102,7 @@ fn get_state(app: State<App>) -> AppState {
         metrics,
         screen: controller.screen_state(now()),
         lid: controller.lid_state(now()),
+        lid_known: controller.lid_known(),
         notice: controller.notice,
     }
 }

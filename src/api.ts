@@ -33,6 +33,7 @@ export interface AppState {
   screen: Keep;
   lid: Keep;
   heat_guard: boolean;
+  lid_known: boolean;
   notice: Notice | null;
 }
 

@@ -1,12 +1,16 @@
 //! Reads CPU, GPU, memory, disk, battery and temperatures.
 
-use nvml_wrapper::Nvml;
+use std::time::Duration;
+
 use nvml_wrapper::enum_wrappers::device::TemperatureSensor;
 use serde::Serialize;
 use sysinfo::System;
 
+use crate::probe::Probe;
 use crate::sys::info::{battery, load_nvml, system_disk};
 use crate::sys::thermal::ThermalZone;
+
+const GPU_TIMEOUT: Duration = Duration::from_millis(500);
 
 /// `None` means the reading is unavailable, never zero.
 #[derive(Serialize, Clone, Default, Debug)]
@@ -25,7 +29,8 @@ pub struct Metrics {
 
 pub struct Collector {
     system: Option<System>,
-    nvml: Option<Nvml>,
+    /// Usage and temperature. The driver may hang, so it is asked elsewhere.
+    gpu: Probe<(Option<u32>, Option<f32>)>,
     zone: Option<ThermalZone>,
     zone_filter: ZoneFilter,
     cpu_ready: bool,
@@ -35,7 +40,16 @@ impl Collector {
     pub fn new() -> Self {
         Self {
             system: System::new().ok(),
-            nvml: load_nvml(),
+            gpu: Probe::new(|| {
+                let nvml = load_nvml();
+                move || {
+                    let gpu = nvml.as_ref().and_then(|n| n.device_by_index(0).ok());
+                    (
+                        gpu.as_ref().and_then(|g| g.utilization_rates().ok()).map(|u| u.gpu),
+                        gpu.and_then(|g| g.temperature(TemperatureSensor::Gpu).ok()).map(|c| c as f32),
+                    )
+                }
+            }),
             zone: ThermalZone::open(),
             zone_filter: ZoneFilter::new(),
             cpu_ready: false,
@@ -53,15 +67,16 @@ impl Collector {
         let cpu_percent = system.filter(|_| self.cpu_ready).map(System::global_cpu_usage);
         self.cpu_ready = true;
 
-        let gpu = self.nvml.as_ref().filter(|_| with_gpu).and_then(|n| n.device_by_index(0).ok());
+        let gpu = if with_gpu { self.gpu.read(GPU_TIMEOUT) } else { None };
+        let (gpu_percent, gpu_c) = gpu.unwrap_or_default();
         let zone = self.zone.as_ref().and_then(ThermalZone::hottest_c);
         let disk = system_disk();
         let (battery_percent, on_ac) = battery();
         Metrics {
             cpu_percent,
             zone_c: self.zone_filter.accept(zone),
-            gpu_percent: gpu.as_ref().and_then(|g| g.utilization_rates().ok()).map(|u| u.gpu),
-            gpu_c: gpu.and_then(|g| g.temperature(TemperatureSensor::Gpu).ok()).map(|c| c as f32),
+            gpu_percent,
+            gpu_c,
             ram_used: system.map(System::used_memory),
             ram_total: system.map(System::total_memory),
             disk_used: disk.map(|(used, _)| used),
@@ -96,6 +111,20 @@ impl ZoneFilter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_this_machine_without_blocking() {
+        let start = std::time::Instant::now();
+        let mut collector = Collector::new();
+        let mut last = Metrics::default();
+        for _ in 0..4 {
+            last = collector.read(true);
+            std::thread::sleep(Duration::from_millis(300));
+        }
+        println!("{last:?}");
+        assert!(last.cpu_percent.is_some() && last.ram_total.is_some() && last.disk_total.is_some());
+        assert!(start.elapsed() < Duration::from_secs(10));
+    }
 
     #[test]
     fn a_fixed_sensor_is_never_trusted() {
