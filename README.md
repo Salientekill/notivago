@@ -1,4 +1,6 @@
-# Notivago 🦉
+<img src="src-tauri/icons/128x128@2x.png" width="128" alt="Coruja do Notivago" />
+
+# Notivago
 
 > Seu notebook acordado enquanto você precisar.
 

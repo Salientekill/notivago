@@ -246,7 +246,7 @@ function render(): void {
   });
 
   document.querySelector("#app")!.replaceChildren(
-    el("header", {}, el("span", { className: "eyes" }, el("i"), el("i")), el("h1", {}, "Notivago"), switchLanguage),
+    el("header", {}, el("img", { className: "logo", src: "/logo.png", alt: "" }), el("h1", {}, "Notivago"), switchLanguage),
     notice,
     error,
     el("section", { className: "gauges" }, cpu.node, gpu.node),

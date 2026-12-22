@@ -1,14 +1,14 @@
 :root {
   color-scheme: light dark;
-  --bg: light-dark(rgb(244 244 250 / 86%), rgb(20 19 28 / 86%));
-  --solid: light-dark(#f7f7fc, #1f1d2a);
+  --bg: light-dark(rgb(243 246 252 / 88%), rgb(16 17 42 / 90%));
+  --solid: light-dark(#f6f9fe, #191a40);
   --card: light-dark(rgb(255 255 255 / 70%), rgb(255 255 255 / 6%));
   --line: light-dark(rgb(20 15 60 / 12%), rgb(255 255 255 / 10%));
   --track: light-dark(rgb(20 15 60 / 12%), rgb(255 255 255 / 12%));
-  --text: light-dark(#1b1929, #f2f1f9);
-  --muted: light-dark(#55526a, #b5b1c9);
-  --accent: light-dark(#4f46e5, #9d95ff);
-  --on-accent: light-dark(#ffffff, #17152a);
+  --text: light-dark(#14163a, #eef4ff);
+  --muted: light-dark(#4c5272, #a8b3d6);
+  --accent: light-dark(#0b6e8c, #35e0ee);
+  --on-accent: light-dark(#ffffff, #0c1030);
   --warn: light-dark(#8a4b00, #fbbf24);
   --danger: light-dark(#b42318, #ff8f85);
   font: 13px/1.4 "Segoe UI Variable Text", "Segoe UI", sans-serif;
@@ -32,11 +32,10 @@ button { font: inherit; font-size: 12px; color: var(--text); background: var(--c
 button:hover { border-color: var(--accent); }
 .plain { border: 0; background: none; padding: 2px; display: grid; }
 
-/* The owl's eyes open while something is being kept awake. */
-header { display: flex; align-items: center; gap: 8px; }
-.eyes { display: flex; gap: 3px; }
-.eyes i { width: 13px; height: 13px; border-radius: 50%; background: radial-gradient(circle, var(--on-accent) 28%, var(--accent) 32%); scale: 1 0.2; transition: scale 0.25s; }
-.awake .eyes i { scale: 1; }
+/* The owl lights up while something is being kept awake. */
+header { display: flex; align-items: center; gap: 10px; }
+.logo { width: 30px; height: 30px; filter: saturate(0.45) brightness(0.8); transition: filter 0.3s; }
+.awake .logo { filter: drop-shadow(0 0 5px var(--accent)); }
 .language { min-width: 34px; padding: 3px 8px; }
 
 .gauges { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
