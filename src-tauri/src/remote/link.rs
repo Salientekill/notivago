@@ -39,18 +39,19 @@ pub struct Order {
 
 impl Link {
     pub fn pairing(now: u64) -> Self {
-        Self::build(Secret::generate(), None, now + PAIRING_MS, now)
+        // A new secret has no past, so there is nothing old to refuse.
+        Self::build(Secret::generate(), None, now + PAIRING_MS, 0)
     }
 
     pub fn restore(saved: &Saved, now: u64) -> Option<Self> {
         Some(Self::build(Secret::decode(&saved.secret)?, Some(saved.device.clone()), 0, now))
     }
 
-    fn build(secret: Secret, device: Option<Device>, open_until: u64, now: u64) -> Self {
+    fn build(secret: Secret, device: Option<Device>, open_until: u64, opened_at: u64) -> Self {
         Self {
             to_phone: secret.channel(Direction::ToPhone),
             to_pc: secret.channel(Direction::ToPc),
-            inbox: Inbox::new(now),
+            inbox: Inbox::new(opened_at),
             secret,
             device,
             open_until,
@@ -115,6 +116,16 @@ mod tests {
         let link = paired();
         assert_eq!(link.device, Some(Device { id: "d1".into(), name: "POCO".into() }));
         assert!(!link.expired(T + 10 * PAIRING_MS));
+    }
+
+    /// Nothing older can exist for a secret that was just made.
+    #[test]
+    fn pairs_a_phone_whose_clock_is_a_little_behind() {
+        let mut link = Link::pairing(T);
+        let text = send(&link, "h", T - 30_000, hello("d1"));
+        assert!(link.receive(T + 5, &text).is_some());
+        let next = send(&link, "s", T - 25_000, Command::Status);
+        assert!(link.receive(T + 5_000, &next).is_some(), "and goes on obeying it");
     }
 
     #[test]

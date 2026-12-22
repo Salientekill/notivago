@@ -1,0 +1,12 @@
+{
+  "identifier": "android",
+  "windows": [
+    "main"
+  ],
+  "platforms": [
+    "android"
+  ],
+  "permissions": [
+    "barcode-scanner:default"
+  ]
+}

@@ -64,6 +64,11 @@ impl Relay {
         Self { agent, server: server.trim_end_matches('/').into(), token, place: place.into() }
     }
 
+    /// Whether the token would travel protected.
+    pub fn is_safe(&self) -> bool {
+        safe(&self.server)
+    }
+
     pub fn is_public(&self) -> bool {
         self.server == PUBLIC_SERVER
     }

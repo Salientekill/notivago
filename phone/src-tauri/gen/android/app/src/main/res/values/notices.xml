@@ -1,0 +1,22 @@
+<resources>
+  <string name="channel_waiting">Waiting for alerts</string>
+  <string name="channel_alerts">Laptop alerts</string>
+  <string name="working">Your laptop is working</string>
+  <string name="resting">Connected to your laptop</string>
+  <string name="reconnecting">Reconnecting…</string>
+  <string name="battery">battery %d%%</string>
+  <string name="battery_ac">battery %d%%, plugged in</string>
+  <string name="busiest">Busiest now: %1$s (%2$d%% of the CPU)</string>
+  <string name="hot">Your laptop is getting hot</string>
+  <string name="on_battery">Your laptop was unplugged</string>
+  <string name="low_battery">Your laptop\'s battery is low</string>
+  <string name="stopping">Your laptop is going to sleep</string>
+  <string name="because_heat">It got too hot with the lid closed.</string>
+  <string name="because_battery">The battery reached 20%% with the lid closed.</string>
+  <string name="because_time">The time you chose is over.</string>
+  <string name="lost">Lost contact with your laptop</string>
+  <string name="lost_text">No news for 15 minutes. It may be offline, asleep or turned off.</string>
+  <string name="end">End %s</string>
+  <string name="suspend">Sleep</string>
+  <string name="leave">Leave it</string>
+</resources>

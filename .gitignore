@@ -7,3 +7,4 @@ src-tauri/gen/schemas/
 .env.*
 *.log
 src-tauri/resources/
+phone/src-tauri/gen/schemas/

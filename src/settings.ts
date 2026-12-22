@@ -72,7 +72,12 @@ export function settingsDialog() {
     }
     if (state === "pairing" && code) {
       const box = svg("svg", { viewBox: `-3 -3 ${code.size + 6} ${code.size + 6}`, class: "qr", role: "img", "aria-label": "QR code" }, svg("path", { d: code.path }));
-      return [el("p", {}, t("scan")), box, el("div", { className: "row" }, left, button(t("cancel"), stop))];
+      const { text } = code;
+      const copy = button(t("copyCode"), async () => {
+        await navigator.clipboard.writeText(text);
+        setText(copy, t("copied"));
+      });
+      return [el("p", {}, t("scan")), box, left, el("div", { className: "actions" }, copy, button(t("cancel"), stop))];
     }
     const intro = [el("b", {}, t("phone")), el("p", { className: "detail" }, t("phoneOff"))];
     if (servers.length === 0) return [...intro, button(t("connectPhone"), choose, "primary")];

@@ -22,6 +22,8 @@ pub struct Code {
     /// Modules on each side, and the dark ones as an SVG path.
     size: usize,
     path: String,
+    /// For whoever cannot scan it.
+    text: String,
 }
 
 /// For development: addresses separated by commas instead of the saved ones.
@@ -125,7 +127,7 @@ fn draw(text: &str) -> Result<Code, String> {
     let code = QrCode::new(text).map_err(|e| e.to_string())?;
     let size = code.width();
     let dark = code.to_colors().into_iter().enumerate().filter(|(_, c)| *c == Color::Dark);
-    Ok(Code { size, path: dark.map(|(i, _)| format!("M{} {}h1v1h-1z", i % size, i / size)).collect() })
+    Ok(Code { text: text.into(), size, path: dark.map(|(i, _)| format!("M{} {}h1v1h-1z", i % size, i / size)).collect() })
 }
 
 #[cfg(test)]

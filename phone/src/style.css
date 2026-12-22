@@ -1,0 +1,87 @@
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f3f6fc, #10112a);
+  --solid: light-dark(#f6f9fe, #191a40);
+  --card: light-dark(rgb(255 255 255 / 70%), rgb(255 255 255 / 6%));
+  --line: light-dark(rgb(20 15 60 / 12%), rgb(255 255 255 / 10%));
+  --track: light-dark(rgb(20 15 60 / 12%), rgb(255 255 255 / 12%));
+  --text: light-dark(#14163a, #eef4ff);
+  --muted: light-dark(#4c5272, #a8b3d6);
+  --accent: light-dark(#0b6e8c, #35e0ee);
+  --on-accent: light-dark(#ffffff, #0c1030);
+  --warn: light-dark(#8a4b00, #fbbf24);
+  --danger: light-dark(#b42318, #ff8f85);
+  font: 15px/1.4 system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { background: var(--bg); color: var(--text); user-select: none; }
+h1, h2, p, ul { margin: 0; padding: 0; }
+h1 { flex: 1; font-size: 15px; font-weight: 600; }
+h2 { font-size: 13px; font-weight: 600; }
+b, strong { font-weight: 600; }
+.detail, .label { color: var(--muted); font-size: 12px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
+.icon { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+button { font: inherit; font-size: 12px; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+button:hover { border-color: var(--accent); }
+.gauges { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.gauge { --heat: var(--accent); display: flex; align-items: center; gap: 12px; padding: 10px 12px; }
+.gauge[data-heat="warm"] { --heat: var(--warn); }
+.gauge[data-heat="hot"] { --heat: var(--danger); }
+.gauge > div:last-child { display: grid; }
+.ring { position: relative; width: 64px; height: 64px; display: grid; place-items: center; }
+.ring svg { position: absolute; inset: 0; rotate: -90deg; fill: none; stroke: var(--track); stroke-width: 5; }
+.ring .arc { stroke: var(--heat); stroke-linecap: butt; stroke-dasharray: 100; stroke-dashoffset: 100; transition: stroke-dashoffset 0.4s; }
+.ring strong { font-size: 14px; font-variant-numeric: tabular-nums; }
+.temp { font-size: 18px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.gauge[data-heat="warm"] .temp, .gauge[data-heat="hot"] .temp { color: var(--heat); }
+.modes { display: grid; gap: 8px; }
+.mode { display: grid; gap: 8px; padding: 10px 12px; transition: border-color 0.2s; }
+.mode.on { border-color: var(--accent); }
+.mode label { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.text { flex: 1; min-width: 0; display: grid; }
+.badge { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: 8px; background: var(--track); transition: background 0.2s, color 0.2s; }
+.on .badge { background: var(--accent); color: var(--on-accent); }
+.switch { appearance: none; flex: none; width: 38px; height: 20px; margin: 0; border-radius: 10px; border: 1px solid var(--muted); background: transparent; position: relative; cursor: pointer; transition: background 0.2s; }
+.switch::after { content: ""; position: absolute; inset: 3px auto 3px 3px; width: 12px; border-radius: 50%; background: var(--muted); transition: translate 0.2s; }
+.switch:checked { background: var(--accent); border-color: var(--accent); }
+.switch:checked::after { translate: 18px; background: var(--on-accent); }
+.segments { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; padding: 2px; border-radius: 8px; background: var(--track); }
+.segments button { border: 0; background: none; padding: 3px; }
+.segments button:hover { background: var(--card); }
+.segments button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+body { margin: 0; -webkit-tap-highlight-color: transparent; }
+#app { display: grid; gap: 14px; padding: calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 24px); max-width: 560px; margin: 0 auto; }
+h1 { font-size: 18px; }
+h2 { font-size: 15px; }
+button { font-size: 14px; padding: 9px 14px; border-radius: 10px; }
+header { display: flex; align-items: center; gap: 12px; }
+.logo { width: 42px; height: 42px; }
+.round { padding: 9px; border-radius: 50%; display: grid; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); margin-right: 6px; }
+.dot.on { background: var(--accent); }
+.detail, .label { font-size: 13px; }
+.facts, .message { text-align: center; font-size: 13px; color: var(--muted); }
+.error { color: var(--danger); }
+section.card { padding: 14px; display: grid; gap: 10px; }
+.segments button { padding: 9px; }
+ul { list-style: none; display: grid; gap: 4px; }
+li { display: flex; align-items: center; gap: 10px; min-height: 40px; }
+.name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wide { padding: 13px; font-weight: 600; color: var(--danger); }
+.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; padding: 13px 22px; }
+.link { border: 0; background: none; color: var(--muted); }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.welcome { min-height: 80vh; display: grid; align-content: center; justify-items: center; gap: 16px; text-align: center; }
+.welcome .logo { width: 112px; height: 112px; }
+.paste { display: flex; gap: 8px; width: 100%; }
+.paste input { flex: 1; min-width: 0; font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; }
+dialog { width: min(420px, calc(100% - 40px)); border: 1px solid var(--line); border-radius: 16px; background: var(--solid); color: var(--text); padding: 20px; }
+dialog::backdrop { background: rgb(0 0 0 / 50%); }
+dialog h2 { font-size: 17px; margin-bottom: 8px; }
+dialog p { margin-bottom: 8px; }
+.actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 12px; }
+.danger { color: var(--danger); border-color: var(--danger); }

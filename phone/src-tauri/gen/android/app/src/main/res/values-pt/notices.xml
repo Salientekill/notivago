@@ -1,0 +1,22 @@
+<resources>
+  <string name="channel_waiting">Esperando avisos</string>
+  <string name="channel_alerts">Avisos do notebook</string>
+  <string name="working">Seu notebook está trabalhando</string>
+  <string name="resting">Conectado ao seu notebook</string>
+  <string name="reconnecting">Reconectando…</string>
+  <string name="battery">bateria %d%%</string>
+  <string name="battery_ac">bateria %d%%, na tomada</string>
+  <string name="busiest">Mais pesado agora: %1$s (%2$d%% da CPU)</string>
+  <string name="hot">Seu notebook está esquentando</string>
+  <string name="on_battery">Seu notebook saiu da tomada</string>
+  <string name="low_battery">A bateria do notebook está baixa</string>
+  <string name="stopping">Seu notebook vai suspender</string>
+  <string name="because_heat">Esquentou demais com a tampa fechada.</string>
+  <string name="because_battery">A bateria chegou a 20%% com a tampa fechada.</string>
+  <string name="because_time">O tempo que você escolheu acabou.</string>
+  <string name="lost">Perdi contato com o notebook</string>
+  <string name="lost_text">Sem notícias há 15 minutos. Ele pode estar sem internet, suspenso ou desligado.</string>
+  <string name="end">Encerrar %s</string>
+  <string name="suspend">Suspender</string>
+  <string name="leave">Deixar assim</string>
+</resources>

@@ -53,6 +53,7 @@ export interface Settings {
 export interface PairingCode {
   size: number;
   path: string;
+  text: string;
 }
 
 export const getSettings = () => invoke<Settings>("get_settings");
