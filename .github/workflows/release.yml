@@ -70,27 +70,12 @@ jobs:
         working-directory: phone
       - run: npx tauri android build --apk --target aarch64 x86_64
         working-directory: phone
-      # Updates only install over the app when the key is the same, so check it.
-      - name: Sign
-        run: |
-          umask 077
-          tools="$ANDROID_HOME/build-tools/36.0.0"
-          key="$RUNNER_TEMP/key.jks"
-          trap 'rm -f "$key"' EXIT
-          printf '%s' "$ANDROID_KEY" | base64 -d > "$key"
-          mkdir -p apk
-          version=$(jq -r .version phone/src-tauri/tauri.conf.json)
-          "$tools/zipalign" -P 16 4 phone/src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
-          "$tools/apksigner" sign --ks "$key" --ks-pass env:ANDROID_KEY_PASSWORD --out "apk/Notivago_${version}_android.apk" "$RUNNER_TEMP/aligned.apk"
-          "$tools/apksigner" verify --print-certs apk/*.apk | grep -q 1969a97e4da950030febf7b7965d121e5b800d829f6f476cee6f0c8c012854fb
-        env:
-          ANDROID_KEY: ${{ secrets.ANDROID_KEY }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      # Signed by the owner, on the owner's computer: see .github/finish-release.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: android-apk
+          name: phone
           if-no-files-found: error
-          path: apk/*.apk
+          path: phone/src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk
   publish:
     needs: [build, phone]
     runs-on: ubuntu-latest
@@ -102,7 +87,6 @@ jobs:
           pattern: "*-*"
       - run: |
           mkdir out && find files -type f -exec mv {} out/ \;
-          (cd out && sha256sum * > SHA256SUMS.txt)
-          gh release create "$GITHUB_REF_NAME" out/* --prerelease --title "Notivago $GITHUB_REF_NAME" --notes-file .github/release-notes.md
+          gh release create "$GITHUB_REF_NAME" out/* --draft --prerelease --title "Notivago $GITHUB_REF_NAME" --notes-file .github/release-notes.md
         env:
           GH_TOKEN: ${{ github.token }}
