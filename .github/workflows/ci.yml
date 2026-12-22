@@ -1,8 +1,10 @@
 name: CI
 on:
   push:
-    branches: [main, linux-experimental]
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**"]
   pull_request:
+    paths-ignore: ["**.md", "docs/**"]
 permissions:
   contents: read
 concurrency:
@@ -14,6 +16,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-22.04]
+        check: [test, clippy]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -28,15 +31,19 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+          key: ${{ matrix.check }}
       - run: npm ci
-      - run: npm test
+      - if: matrix.check == 'test'
+        run: npm test
       - run: npm run build
-      - run: cargo test --locked
+      - if: matrix.check == 'test'
+        run: cargo test --locked
         working-directory: src-tauri
-      - run: cargo clippy --locked --all-targets -- -D warnings
+      - if: matrix.check == 'clippy'
+        run: cargo clippy --locked --all-targets -- -D warnings
         working-directory: src-tauri
       - name: Start the app on a virtual screen
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.check == 'test'
         run: |
           sudo apt-get install -y xvfb dbus-x11 imagemagick
           npx tauri build --debug --no-bundle
@@ -56,7 +63,7 @@ jobs:
           SH
           xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- bash -e /tmp/smoke.sh
       - uses: actions/upload-artifact@v4
-        if: runner.os == 'Linux' && !cancelled()
+        if: runner.os == 'Linux' && matrix.check == 'test' && !cancelled()
         with:
           name: linux-panel
           path: panel.png
