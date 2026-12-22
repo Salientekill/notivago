@@ -58,12 +58,12 @@ pub enum StopReason {
 
 /// Since when, and until when, one sensor has been over its limit.
 #[derive(Default)]
-struct Heat {
+pub struct Heat {
     span: Option<(u64, u64)>,
 }
 
 impl Heat {
-    fn too_long(&mut self, now: u64, reading: Option<f32>, limit: f32) -> bool {
+    pub fn too_long(&mut self, now: u64, reading: Option<f32>, limit: f32, seconds: u64) -> bool {
         let hot = reading.is_some_and(|c| c >= limit);
         self.span = match self.span {
             _ if hot => Some((self.span.map_or(now, |(since, _)| since), now)),
@@ -71,7 +71,7 @@ impl Heat {
             Some((_, last)) if reading.is_none() && now.saturating_sub(last) <= SENSOR_GAP_SECONDS => self.span,
             _ => None,
         };
-        hot && self.span.is_some_and(|(since, _)| now.saturating_sub(since) >= HEAT_SECONDS)
+        hot && self.span.is_some_and(|(since, _)| now.saturating_sub(since) >= seconds)
     }
 }
 
@@ -87,8 +87,8 @@ impl Guard {
     }
 
     pub fn check(&mut self, now: u64, r: &Readings) -> Option<StopReason> {
-        let gpu = self.gpu.too_long(now, r.gpu_c, GPU_LIMIT_C);
-        let zone = self.zone.too_long(now, r.zone_c, ZONE_LIMIT_C);
+        let gpu = self.gpu.too_long(now, r.gpu_c, GPU_LIMIT_C, HEAT_SECONDS);
+        let zone = self.zone.too_long(now, r.zone_c, ZONE_LIMIT_C, HEAT_SECONDS);
         if gpu || zone {
             return Some(StopReason::Overheat);
         }

@@ -2,7 +2,7 @@
 
 use std::fs::{self, File};
 use std::io::{ErrorKind, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -25,6 +25,18 @@ pub trait PowerConfig {
     fn scheme_exists(&self, scheme: &str) -> Result<bool, String>;
     fn read_lid(&self, scheme: &str) -> Result<(u32, u32), String>;
     fn write_lid(&self, scheme: &str, ac: u32, dc: u32) -> Result<(), String>;
+}
+
+/// The file is either the old one or the complete new one, never half.
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    let temp = path.with_extension("tmp");
+    let mut file = File::create(&temp)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    fs::rename(&temp, path)
 }
 
 pub struct LidManager<P: PowerConfig> {
@@ -134,16 +146,7 @@ impl<P: PowerConfig> LidManager<P> {
 
     /// Writes to a temporary file first, so a crash never leaves half a backup.
     fn save(&self, backup: &LidBackup) -> Result<(), String> {
-        let write = || -> std::io::Result<()> {
-            if let Some(dir) = self.path.parent() {
-                fs::create_dir_all(dir)?;
-            }
-            let temp = self.path.with_extension("json.tmp");
-            let mut file = File::create(&temp)?;
-            file.write_all(&serde_json::to_vec(backup)?)?;
-            file.sync_all()?;
-            fs::rename(&temp, &self.path)
-        };
+        let write = || write_atomic(&self.path, &serde_json::to_vec(backup)?);
         write().map_err(|e| e.to_string())
     }
 }

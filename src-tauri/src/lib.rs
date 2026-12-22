@@ -3,6 +3,8 @@ mod lid;
 mod metrics;
 mod ports;
 mod probe;
+mod processes;
+mod remote;
 mod session;
 mod tray;
 

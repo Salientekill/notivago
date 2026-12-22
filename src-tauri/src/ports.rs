@@ -48,7 +48,7 @@ pub fn kill(pid: u32, start_time: u64) -> Result<(), String> {
 }
 
 /// System processes, this app and anything we cannot identify.
-fn is_protected(pid: u32, process: Option<&Process>) -> bool {
+pub fn is_protected(pid: u32, process: Option<&Process>) -> bool {
     pid <= 4 || pid == std::process::id() || process.is_none_or(Process::is_system)
 }
 
