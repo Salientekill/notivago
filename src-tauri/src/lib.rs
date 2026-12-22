@@ -186,7 +186,7 @@ pub fn run() {
             let backup = app.path().app_data_dir()?.join("lid-backup.json");
             let (wake, wakes) = channel();
             app.manage(App {
-                controller: Mutex::new(Controller::new(LidManager::new(SystemPower::default(), backup), SystemPlatform)),
+                controller: Mutex::new(Controller::new(LidManager::new(SystemPower::new(), backup), SystemPlatform)),
                 metrics: Mutex::default(),
                 wake: Mutex::new(wake),
             });

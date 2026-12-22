@@ -37,8 +37,13 @@ fn parse(scheme: &str) -> Result<GUID, String> {
 }
 
 /// The lid setting of the Windows power plans.
-#[derive(Default)]
 pub struct SystemPower;
+
+impl SystemPower {
+    pub fn new() -> Self {
+        Self
+    }
+}
 
 impl PowerConfig for SystemPower {
     fn active_scheme(&self) -> Result<String, String> {

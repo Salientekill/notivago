@@ -28,6 +28,12 @@ pub struct SystemPower {
     held: Mutex<Option<OwnedFd>>,
 }
 
+impl SystemPower {
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
 fn action(name: &str) -> u32 {
     match name {
         "suspend" | "suspend-then-hibernate" | "hybrid-sleep" | "sleep" => SLEEP,

@@ -7,10 +7,12 @@ use std::time::{Duration, Instant};
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, PhysicalPosition};
+use tauri::{AppHandle, Manager, Monitor, PhysicalPosition};
 
 const PANEL: &str = "panel";
 const TRAY: &str = "main";
+/// Same as in tauri.conf.json. Linux reports 0x0 until the window is shown.
+const PANEL_SIZE: (f64, f64) = (380.0, 620.0);
 const MARGIN: i32 = 12;
 
 /// Eyes closed while idle, open while something is being kept awake.
@@ -76,14 +78,24 @@ fn toggle_panel(app: &AppHandle) {
     }
 }
 
+/// Bottom right of the area not covered by the taskbar.
+fn corner(monitor: &Monitor) -> (i32, i32) {
+    let area = monitor.work_area();
+    let scale = monitor.scale_factor();
+    let start = |origin: i32, length: u32, panel: f64| origin + length as i32 - (panel * scale).round() as i32 - MARGIN;
+    (
+        start(area.position.x, area.size.width, PANEL_SIZE.0),
+        start(area.position.y, area.size.height, PANEL_SIZE.1),
+    )
+}
+
 pub fn show_panel(app: &AppHandle) {
     let Some(panel) = app.get_webview_window(PANEL) else {
         return;
     };
-    if let (Ok(Some(monitor)), Ok(size)) = (panel.primary_monitor(), panel.outer_size()) {
-        let area = monitor.work_area();
-        let x = area.position.x + area.size.width as i32 - size.width as i32 - MARGIN;
-        let y = area.position.y + area.size.height as i32 - size.height as i32 - MARGIN;
+    let monitor = panel.primary_monitor().ok().flatten().or_else(|| panel.available_monitors().ok()?.pop());
+    if let Some(monitor) = monitor {
+        let (x, y) = corner(&monitor);
         let _ = panel.set_position(PhysicalPosition::new(x, y));
     }
     VISIBLE.store(true, Ordering::Relaxed);

@@ -49,6 +49,10 @@ jobs:
           import -window root panel.png
           kill -0 $first
           kill $first
+          # The panel must really be on screen, not just running.
+          colors=$(convert panel.png -crop 360x600+900+180 -unique-colors -format '%w' info:)
+          echo "colors where the panel should be: $colors"
+          test "$colors" -gt 50
           SH
           xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- bash -e /tmp/smoke.sh
       - uses: actions/upload-artifact@v4
