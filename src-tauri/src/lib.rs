@@ -259,7 +259,7 @@ pub fn run() {
                 wake: Mutex::new(wake),
             });
             let phone = app.path().app_data_dir()?.join("phone.bin");
-            app.manage(Remote::open(&settings::relay_server(), phone, PhoneHost(app.handle().clone())));
+            app.manage(Remote::open(&settings::relay_servers(), phone, PhoneHost(app.handle().clone())));
             settings::first_run(app.handle());
             tray::create(app.handle())?;
             if app.state::<App>().controller().notice.is_some() {

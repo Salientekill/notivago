@@ -21,9 +21,11 @@ pub struct Code {
     path: String,
 }
 
-/// Anyone may run their own relay.
-pub fn relay_server() -> String {
-    std::env::var("NOTIVAGO_RELAY").unwrap_or_else(|_| PUBLIC_SERVER.into())
+/// In order of preference. Anyone may run their own: NOTIVAGO_RELAY takes
+/// addresses separated by commas.
+pub fn relay_servers() -> Vec<String> {
+    let own = std::env::var("NOTIVAGO_RELAY").unwrap_or_else(|_| PUBLIC_SERVER.into());
+    own.split(',').map(|s| s.trim().trim_end_matches('/').to_string()).filter(|s| !s.is_empty()).collect()
 }
 
 /// Starts with the computer unless the user turned it off. Asked only once.

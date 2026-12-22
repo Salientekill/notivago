@@ -1,0 +1,217 @@
+//! Passes sealed messages between Notivago laptops and phones. It speaks the
+//! small part of the ntfy protocol that Notivago uses, keeps everything in
+//! memory and never logs addresses, topics or messages.
+
+mod store;
+
+use std::convert::Infallible;
+use std::net::{IpAddr, SocketAddr};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use axum::Router;
+use axum::body::Body;
+use axum::extract::{ConnectInfo, DefaultBodyLimit, Path, Query, State};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use futures_util::stream;
+use serde::Deserialize;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, broadcast};
+use tokio::time::{Instant, interval_at};
+
+use store::{MAX_BYTES, Message, Refusal, Store};
+
+const LISTENERS: usize = 5000;
+const ALIVE: Duration = Duration::from_secs(45);
+
+#[derive(Clone)]
+struct App {
+    store: Arc<Mutex<Store>>,
+    listeners: Arc<Semaphore>,
+    /// Only a trusted proxy may tell the visitor's address.
+    behind_proxy: bool,
+}
+
+impl App {
+    fn new(behind_proxy: bool) -> Self {
+        Self { store: Arc::default(), listeners: Arc::new(Semaphore::new(LISTENERS)), behind_proxy }
+    }
+
+    fn store(&self) -> MutexGuard<'_, Store> {
+        self.store.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn visitor(&self, headers: &HeaderMap, peer: SocketAddr) -> IpAddr {
+        let told = || headers.get("x-forwarded-for")?.to_str().ok()?.rsplit(',').next()?.trim().parse().ok();
+        self.behind_proxy.then(told).flatten().unwrap_or(peer.ip())
+    }
+}
+
+fn now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
+impl IntoResponse for Refusal {
+    fn into_response(self) -> Response {
+        match self {
+            Refusal::BadTopic => StatusCode::NOT_FOUND,
+            Refusal::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,
+            Refusal::TooMany => StatusCode::TOO_MANY_REQUESTS,
+            Refusal::Full => StatusCode::SERVICE_UNAVAILABLE,
+        }
+        .into_response()
+    }
+}
+
+fn line(message: &Message) -> String {
+    serde_json::to_string(message).expect("plain data") + "\n"
+}
+
+fn sign(event: &'static str) -> String {
+    line(&Message { id: String::new(), time: now(), event, message: String::new() })
+}
+
+async fn publish(
+    State(app): State<App>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    Path(topic): Path<String>,
+    headers: HeaderMap,
+    text: String,
+) -> Result<String, Refusal> {
+    let from = app.visitor(&headers, peer);
+    app.store().publish(now(), from, &topic, text).map(|m| line(&m))
+}
+
+#[derive(Deserialize)]
+struct Follow {
+    #[serde(default)]
+    since: String,
+    #[serde(default)]
+    poll: String,
+}
+
+struct Listener {
+    first: Option<String>,
+    live: broadcast::Receiver<Message>,
+    alive: tokio::time::Interval,
+    _place: OwnedSemaphorePermit,
+}
+
+async fn follow(State(app): State<App>, Path(topic): Path<String>, Query(ask): Query<Follow>) -> Result<Response, Refusal> {
+    let since = if ask.since.is_empty() { now().to_string() } else { ask.since };
+    let (missed, live) = app.store().follow(now(), &topic, &since)?;
+    let missed: String = missed.iter().map(line).collect();
+    let kind = [(header::CONTENT_TYPE, "application/x-ndjson"), (header::CACHE_CONTROL, "no-store")];
+    if ask.poll == "1" {
+        return Ok((kind, missed).into_response());
+    }
+    let place = app.listeners.clone().try_acquire_owned().map_err(|_| Refusal::Full)?;
+    let listener = Listener { first: Some(sign("open") + &missed), live, alive: interval_at(Instant::now() + ALIVE, ALIVE), _place: place };
+    let body = stream::unfold(listener, |mut l| async move {
+        let text = match l.first.take() {
+            Some(first) => first,
+            None => tokio::select! {
+                message = l.live.recv() => line(&message.ok()?), // fell behind: let it reconnect
+                _ = l.alive.tick() => sign("keepalive"),
+            },
+        };
+        Some((Ok::<_, Infallible>(text), l))
+    });
+    Ok((kind, Body::from_stream(body)).into_response())
+}
+
+fn router(app: App) -> Router {
+    Router::new()
+        .route("/health", get(|| async { concat!("notivago-relay ", env!("CARGO_PKG_VERSION"), "\n") }))
+        .route("/{topic}", post(publish))
+        .route("/{topic}/json", get(follow))
+        .layer(DefaultBodyLimit::max(MAX_BYTES))
+        .with_state(app)
+}
+
+#[tokio::main]
+async fn main() -> std::io::Result<()> {
+    let address = std::env::var("NOTIVAGO_LISTEN").unwrap_or_else(|_| "127.0.0.1:8787".into());
+    let app = App::new(std::env::var("NOTIVAGO_BEHIND_PROXY").is_ok_and(|v| v == "1"));
+    let cleaner = app.clone();
+    tokio::spawn(async move {
+        let mut every = tokio::time::interval(Duration::from_secs(300));
+        loop {
+            every.tick().await;
+            cleaner.store().clean(now());
+        }
+    });
+    let listener = tokio::net::TcpListener::bind(&address).await?;
+    println!("notivago-relay {} on {address}", env!("CARGO_PKG_VERSION"));
+    let service = router(app).into_make_service_with_connect_info::<SocketAddr>();
+    tokio::select! {
+        result = axum::serve(listener, service) => result,
+        _ = stop() => Ok(()), // listeners never end by themselves
+    }
+}
+
+async fn stop() {
+    #[cfg(unix)]
+    {
+        let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).expect("signals work");
+        tokio::select! { _ = term.recv() => {}, _ = tokio::signal::ctrl_c() => {} }
+    }
+    #[cfg(not(unix))]
+    let _ = tokio::signal::ctrl_c().await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const A: &str = "nv00112233445566778899aabbccddeeff";
+
+    async fn server(behind_proxy: bool) -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let service = router(App::new(behind_proxy)).into_make_service_with_connect_info::<SocketAddr>();
+        tokio::spawn(async move { axum::serve(listener, service).await });
+        url
+    }
+
+    #[tokio::test]
+    async fn a_listener_gets_missed_and_new_messages() {
+        let url = server(false).await;
+        let client = reqwest::Client::new();
+        let send = |text: &'static str| client.post(format!("{url}/{A}")).body(text).send();
+        send("before").await.unwrap().error_for_status().unwrap();
+        let mut stream = client.get(format!("{url}/{A}/json?since=all")).send().await.unwrap();
+        let first = String::from_utf8(stream.chunk().await.unwrap().unwrap().to_vec()).unwrap();
+        assert!(first.starts_with(r#"{"id":"","#) && first.contains(r#""event":"open""#) && first.contains("before"));
+        send("after").await.unwrap();
+        let next = stream.chunk().await.unwrap().unwrap();
+        assert!(String::from_utf8_lossy(&next).contains(r#""message":"after""#));
+    }
+
+    #[tokio::test]
+    async fn polling_answers_at_once() {
+        let url = server(false).await;
+        let text = reqwest::get(format!("{url}/{A}/json?since=all&poll=1")).await.unwrap().text().await.unwrap();
+        assert_eq!(text, "");
+    }
+
+    #[tokio::test]
+    async fn refuses_what_it_should() {
+        let url = server(false).await;
+        let client = reqwest::Client::new();
+        let status = async |path: &str, size: usize| client.post(format!("{url}/{path}")).body("x".repeat(size)).send().await.unwrap().status();
+        assert_eq!(status("alerts", 1).await, 404);
+        assert_eq!(status(A, MAX_BYTES + 1).await, 413);
+        assert_eq!(status(A, MAX_BYTES).await, 200);
+        assert!(reqwest::get(format!("{url}/health")).await.unwrap().status().is_success());
+    }
+
+    #[tokio::test]
+    async fn only_a_trusted_proxy_tells_the_address() {
+        let headers = HeaderMap::from_iter([("x-forwarded-for".parse().unwrap(), "6.6.6.6, 7.7.7.7".parse().unwrap())]);
+        let peer: SocketAddr = "1.1.1.1:5".parse().unwrap();
+        assert_eq!(App::new(false).visitor(&headers, peer), peer.ip());
+        assert_eq!(App::new(true).visitor(&headers, peer), IpAddr::from([7, 7, 7, 7]));
+    }
+}

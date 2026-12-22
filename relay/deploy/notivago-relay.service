@@ -1,0 +1,26 @@
+[Unit]
+Description=Notivago relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/notivago-relay
+Environment=NOTIVAGO_LISTEN=127.0.0.1:8787
+Environment=NOTIVAGO_BEHIND_PROXY=1
+Restart=always
+RestartSec=2
+# No user, files or privileges of its own, and little memory.
+DynamicUser=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6
+SystemCallFilter=@system-service
+MemoryMax=256M
+LimitNOFILE=16384
+
+[Install]
+WantedBy=multi-user.target

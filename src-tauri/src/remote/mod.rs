@@ -42,8 +42,9 @@ type Job = Box<dyn FnOnce(&Inner) + Send>;
 
 struct Inner {
     host: Box<dyn Host>,
-    relay: Relay,
-    server: String,
+    /// In order of preference. Every one is listened to; messages go to the
+    /// first that works.
+    relays: Vec<Relay>,
     path: PathBuf,
     link: Mutex<Option<Link>>,
     /// Grows with every new link, which retires older listeners.
@@ -60,13 +61,12 @@ fn unix_ms() -> u64 {
 }
 
 impl Remote {
-    pub fn open(server: &str, path: PathBuf, host: impl Host) -> Self {
+    pub fn open(servers: &[String], path: PathBuf, host: impl Host) -> Self {
         let link = load(&path).and_then(|saved| Link::restore(&saved, unix_ms()));
         let known = link.is_some();
         let inner = Arc::new(Inner {
             host: Box::new(host),
-            relay: Relay::new(server),
-            server: server.into(),
+            relays: servers.iter().map(|s| Relay::new(s)).collect(),
             path,
             link: Mutex::new(link),
             generation: AtomicU64::new(0),
@@ -103,7 +103,8 @@ impl Remote {
             return Err("already paired".into());
         }
         let link = Link::pairing(unix_ms());
-        let code = link.code(&self.inner.server);
+        let servers: Vec<_> = self.inner.relays.iter().map(|r| r.server.as_str()).collect();
+        let code = link.code(&servers.join(","));
         *self.inner.link() = Some(link);
         self.listen();
         Ok(code)
@@ -144,9 +145,11 @@ impl Remote {
 
     fn listen(&self) {
         let generation = self.inner.generation.fetch_add(1, Ordering::SeqCst) + 1;
-        let inner = self.inner.clone();
-        let jobs = self.jobs.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        std::thread::spawn(move || inner.listen(generation, &jobs));
+        let jobs = self.jobs.lock().unwrap_or_else(PoisonError::into_inner);
+        for which in 0..self.inner.relays.len() {
+            let (inner, jobs) = (self.inner.clone(), jobs.clone());
+            std::thread::spawn(move || inner.listen(which, generation, &jobs));
+        }
     }
 }
 
@@ -159,14 +162,14 @@ impl Inner {
         self.generation.load(Ordering::SeqCst) == generation
     }
 
-    fn listen(&self, generation: u64, jobs: &Sender<Job>) {
+    fn listen(&self, which: usize, generation: u64, jobs: &Sender<Job>) {
         let mut since = (unix_ms() / 1000).to_string();
         let mut pause = 2;
         while self.current(generation) {
             let Some(topic) = self.link().as_ref().map(Link::listen_topic) else {
                 return;
             };
-            let result = self.relay.listen(&topic, &mut since, |message| {
+            let result = self.relays[which].listen(&topic, &mut since, |message| {
                 pause = 2; // the connection works
                 if !self.current(generation) {
                     return false;
@@ -240,9 +243,11 @@ impl Inner {
             return;
         };
         for wait in [1, 3, 0] {
-            match self.relay.publish(&topic, &sealed, urgent) {
-                Ok(()) => return,
-                Err(e) => eprintln!("cannot reach the phone: {e}"),
+            for relay in &self.relays {
+                match relay.publish(&topic, &sealed, urgent) {
+                    Ok(()) => return,
+                    Err(e) => eprintln!("cannot reach the phone: {e}"),
+                }
             }
             std::thread::sleep(Duration::from_secs(wait));
         }
@@ -280,9 +285,9 @@ mod tests {
         }
     }
 
-    fn remote(path: &Path, server: &str) -> (Remote, Receiver<Command>) {
+    fn remote(path: &Path, servers: &[&str]) -> (Remote, Receiver<Command>) {
         let (tx, rx) = channel();
-        (Remote::open(server, path.into(), FakeHost(Mutex::new(tx))), rx)
+        (Remote::open(&servers.iter().map(|s| s.to_string()).collect::<Vec<_>>(), path.into(), FakeHost(Mutex::new(tx))), rx)
     }
 
     #[test]
@@ -304,28 +309,29 @@ mod tests {
     #[test]
     fn does_not_wait_when_there_is_no_phone() {
         let dir = tempfile::tempdir().unwrap();
-        let (remote, _rx) = remote(&dir.path().join("phone.bin"), "http://127.0.0.1:9");
+        let (remote, _rx) = remote(&dir.path().join("phone.bin"), &["http://127.0.0.1:9"]);
         let start = std::time::Instant::now();
         remote.stopping(None, Duration::from_secs(3));
         assert!(start.elapsed() < Duration::from_secs(1));
         assert!(remote.status().paired.is_none() && remote.status().pairing.is_none());
     }
 
-    /// The whole path over the internet, playing the phone's part.
+    /// The whole path, playing the phone's part. The first server is down.
     #[test]
-    #[ignore = "uses the public relay"]
+    #[ignore = "needs a relay: NOTIVAGO_RELAY or the public one"]
     fn a_phone_pairs_asks_and_acts() {
+        let server = std::env::var("NOTIVAGO_RELAY").unwrap_or(relay::PUBLIC_SERVER.into());
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("phone.bin");
-        let (laptop, executed) = remote(&path, relay::PUBLIC_SERVER);
+        let (laptop, executed) = remote(&path, &["http://127.0.0.1:9", &server]);
         let code = laptop.start_pairing().unwrap();
         let secret = Secret::decode(code.split("&s=").nth(1).unwrap().split('&').next().unwrap()).unwrap();
         let (to_pc, to_phone) = (secret.channel(Direction::ToPc), secret.channel(Direction::ToPhone));
-        let relay = Relay::new(relay::PUBLIC_SERVER);
+        let relay = Relay::new(&server);
         let (tx, answers) = channel::<Value>();
         let topic = to_phone.topic.clone();
         std::thread::spawn(move || {
-            let _ = Relay::new(relay::PUBLIC_SERVER).listen(&topic, &mut "all".into(), |m| {
+            let _ = Relay::new(&server).listen(&topic, &mut "all".into(), |m| {
                 m.is_none_or(|m| tx.send(serde_json::from_slice(&to_phone.open(m).unwrap()).unwrap()).is_ok())
             });
         });

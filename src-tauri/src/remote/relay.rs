@@ -15,7 +15,7 @@ const TIMEOUT: Duration = Duration::from_secs(15);
 
 pub struct Relay {
     agent: Agent,
-    server: String,
+    pub server: String,
 }
 
 #[derive(Deserialize)]
