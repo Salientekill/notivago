@@ -1,7 +1,10 @@
 //! Finds which programs are using the processor right now.
 
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
+
 use serde::Serialize;
-use sysinfo::{MINIMUM_CPU_UPDATE_INTERVAL, ProcessRefreshKind, ProcessesToUpdate, System};
+use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
 
 use crate::ports::is_protected;
 use crate::sys::ports::Process;
@@ -16,31 +19,40 @@ pub struct Busy {
     pub protected: bool,
 }
 
+/// Long enough to tell programs apart, short enough to answer at once.
+const WINDOW: Duration = Duration::from_millis(600);
+
 /// Measures for a moment, so never call it from the safety loop.
 pub fn busiest(count: usize) -> Vec<Busy> {
     let Ok(mut system) = System::new() else {
         return vec![];
     };
-    let kind = ProcessRefreshKind::nothing().with_cpu();
-    for wait in [true, false] {
-        let _ = system.refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
-        if wait {
-            std::thread::sleep(MINIMUM_CPU_UPDATE_INTERVAL * 2);
-        }
-    }
+    // Processor time spent by each one, in milliseconds. The ready-made
+    // percentage of the library is far too low on Windows.
+    let mut spent = || -> HashMap<_, _> {
+        let _ = system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_cpu());
+        system.processes().iter().map(|(pid, p)| (*pid, p.accumulated_cpu_time())).collect()
+    };
+    let before = spent();
+    let start = Instant::now();
+    std::thread::sleep(WINDOW);
+    let after = spent();
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get()) as f32;
-    let mut all: Vec<_> = system.processes().values().filter(|p| p.pid().as_u32() != 0).collect();
-    all.sort_by(|a, b| b.cpu_usage().total_cmp(&a.cpu_usage()));
-    all.iter()
+    let available = start.elapsed().as_millis() as f32 * cores;
+    // One that started meanwhile spent all of its time in the window.
+    let share = |pid| after.get(pid).map_or(0, |t| t.saturating_sub(before.get(pid).copied().unwrap_or(0))) as f32 / available * 100.0;
+    let mut all: Vec<_> = system.processes().iter().filter(|(pid, _)| pid.as_u32() != 0).map(|(pid, p)| (share(pid), p)).collect();
+    all.sort_by(|a, b| b.0.total_cmp(&a.0));
+    all.into_iter()
         .take(count)
-        .map(|p| {
+        .map(|(cpu, p)| {
             let pid = p.pid().as_u32();
             let process = Process::open(pid);
             Busy {
                 pid,
                 start_time: process.as_ref().and_then(Process::start_time).unwrap_or(0),
                 name: p.name().to_string_lossy().into_owned(),
-                cpu: p.cpu_usage() / cores,
+                cpu: cpu.min(100.0),
                 protected: is_protected(pid, process.as_ref()),
             }
         })
@@ -61,6 +73,8 @@ mod tests {
         work.join().unwrap();
         assert!(top.windows(2).all(|w| w[0].cpu >= w[1].cpu));
         let me = top.iter().find(|b| b.pid == std::process::id()).unwrap();
-        assert!(me.protected && me.cpu > 0.0 && me.cpu <= 100.0, "{me:?}");
+        // One busy thread fills one core.
+        let core = 100.0 / std::thread::available_parallelism().unwrap().get() as f32;
+        assert!(me.protected && me.cpu > core * 0.5 && me.cpu < core * 2.0, "{me:?}, one core is {core}");
     }
 }
