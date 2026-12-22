@@ -175,6 +175,11 @@ fn hide_panel(app: AppHandle) {
 }
 
 #[tauri::command]
+fn pin_panel(on: bool) {
+    tray::pin_panel(on);
+}
+
+#[tauri::command]
 fn list_ports() -> Result<Vec<PortEntry>, String> {
     ports::list_ports()
 }
@@ -243,6 +248,7 @@ pub fn run() {
             set_lid,
             dismiss_notice,
             hide_panel,
+            pin_panel,
             list_ports,
             kill_process,
             settings::get_settings,
@@ -288,7 +294,7 @@ pub fn run() {
             }
         })
         .on_window_event(|window, event| match event {
-            WindowEvent::Focused(false) => tray::hide_panel(window.app_handle()),
+            WindowEvent::Focused(false) => tray::focus_lost(window.app_handle()),
             WindowEvent::Focused(true) => window.state::<App>().wake(),
             WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();

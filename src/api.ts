@@ -77,6 +77,8 @@ export const setScreen = (keep: KeepFor | null) => invoke<void>("set_screen", { 
 export const setLid = (keep: KeepFor | null) => invoke<void>("set_lid", { keep });
 export const dismissNotice = () => invoke<void>("dismiss_notice");
 export const hidePanel = () => invoke<void>("hide_panel");
+/** Keeps the panel open when it loses focus. */
+export const pinPanel = (on: boolean) => invoke<void>("pin_panel", { on });
 export const listPorts = () => invoke<PortEntry[]>("list_ports");
 export const killProcess = (pid: number, startTime: number) =>
   invoke<void>("kill_process", { pid, startTime });

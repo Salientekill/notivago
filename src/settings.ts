@@ -54,12 +54,14 @@ export function settingsDialog() {
 
   const choose = async () => {
     choosing = true;
+    await api.pinPanel(true);
   };
   const draw = (state: string, name: string | null, servers: string[]) => {
     if (state === "choosing") {
       return [
         serverSteps(() => {
           choosing = false;
+          void api.pinPanel(false).catch(console.error);
           void refresh().catch(console.error);
         }),
       ];
@@ -95,6 +97,7 @@ export function settingsDialog() {
   close.addEventListener("click", () => node.close());
   node.addEventListener("close", () => {
     clearInterval(timer);
+    if (choosing) void api.pinPanel(false).catch(console.error);
     choosing = false;
     shown = "";
     if (code) void stop(); // a code nobody is looking at should not stay valid

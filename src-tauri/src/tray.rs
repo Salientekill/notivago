@@ -20,6 +20,8 @@ const IDLE: Image = tauri::include_image!("icons/tray-idle.png");
 const ACTIVE: Image = tauri::include_image!("icons/tray-active.png");
 
 static VISIBLE: AtomicBool = AtomicBool::new(false);
+/// Stays open without focus: the user is comparing it with another window.
+static PINNED: AtomicBool = AtomicBool::new(false);
 
 /// Clicking the tray icon takes focus from the panel, which hides it just
 /// before the click arrives. Remembering when lets that click mean "close".
@@ -102,6 +104,16 @@ pub fn show_panel(app: &AppHandle) {
     rest(app, false);
     let _ = panel.show();
     let _ = panel.set_focus();
+}
+
+pub fn pin_panel(on: bool) {
+    PINNED.store(on, Ordering::Relaxed);
+}
+
+pub fn focus_lost(app: &AppHandle) {
+    if !PINNED.load(Ordering::Relaxed) {
+        hide_panel(app);
+    }
 }
 
 pub fn hide_panel(app: &AppHandle) {
