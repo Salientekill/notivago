@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 pub const LOW_BATTERY_PERCENT: u8 = 20;
 pub const GPU_LIMIT_C: f32 = 85.0;
-pub const ZONE_LIMIT_C: f32 = 90.0;
+pub const ZONE_LIMIT_C: f32 = 95.0;
 pub const HEAT_SECONDS: u64 = 30;
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
@@ -147,10 +147,10 @@ mod tests {
     #[test]
     fn thermal_zone_has_its_own_limit() {
         let mut guard = Guard::new();
-        guard.check(0, &heat(None, Some(89.9)));
-        assert_eq!(guard.check(60, &heat(None, Some(89.9))), None);
-        guard.check(100, &heat(None, Some(90.0)));
-        assert_eq!(guard.check(130, &heat(None, Some(90.0))), Some(StopReason::Overheat));
+        guard.check(0, &heat(None, Some(94.9)));
+        assert_eq!(guard.check(60, &heat(None, Some(94.9))), None);
+        guard.check(100, &heat(None, Some(95.0)));
+        assert_eq!(guard.check(130, &heat(None, Some(95.0))), Some(StopReason::Overheat));
     }
 
     #[test]

@@ -24,7 +24,7 @@ Administrador, driver de kernel, controle de ventoinha, outros sistemas operacio
 ### Tampa fechada
 - Antes de alterar, gravar em disco o plano de energia e os valores originais (tomada e bateria). Depois definir "Nada a fazer" e impedir a suspensão por inatividade.
 - Restaurar ao desligar, ao fim do tempo, ao sair e na próxima abertura após travamento. Restaurar só valores que ainda sejam os gravados pelo app, para não desfazer mudança do usuário.
-- Proteção: desligar o modo com bateria em 20% ou menos fora da tomada, ou calor contínuo por 30 s (GPU >= 85 °C ou zona térmica >= 90 °C) (limites: decisão do Claude).
+- Proteção: desligar o modo com bateria em 20% ou menos fora da tomada, ou calor contínuo por 30 s (GPU >= 85 °C ou zona térmica >= 95 °C) (limites: decisão do Claude; o da zona subiu de 90 a pedido do usuário, pois compilar chega a 90).
 - Restaurar a configuração com a tampa JÁ fechada não suspende o Windows. Por isso o app acompanha o estado da tampa e, se ela estiver fechada quando o modo terminar (tempo ou proteção), executa a ação original: suspender, hibernar ou desligar.
 - Sem nenhuma temperatura legível, avisar no painel que a proteção contra calor está indisponível.
 - Limite conhecido: se o app travar com a tampa fechada, nada é restaurado até ele abrir de novo.
