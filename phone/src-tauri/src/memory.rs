@@ -58,6 +58,25 @@ pub enum News {
     Unpaired,
 }
 
+/// Since when somebody has been listening. The iPhone freezes the app when it
+/// leaves the screen, and that silence says nothing about the laptop.
+#[derive(Default)]
+pub struct Attention {
+    checked: u64,
+    since: u64,
+}
+
+impl Attention {
+    /// Checks come every minute, so a longer gap means we were frozen.
+    pub fn since(&mut self, now: u64) -> u64 {
+        if now.saturating_sub(self.checked) > 3 * 60 * 1000 {
+            self.since = now;
+        }
+        self.checked = now;
+        self.since
+    }
+}
+
 /// Reads the QR code. Refuses servers that would expose their token.
 pub fn read_code(text: &str, device: &str) -> Option<Pairing> {
     let fields: HashMap<_, _> = text.trim().strip_prefix("notivago://pair?")?.split('&').filter_map(|f| f.split_once('=')).collect();
@@ -125,8 +144,8 @@ impl Memory {
     }
 
     /// Called now and then. Tells once when the laptop goes silent.
-    pub fn check_silence(&mut self, now: u64) -> Option<News> {
-        if self.pairing.is_none() || !self.is_working() || now.saturating_sub(self.last_seen) < LOST_MS {
+    pub fn check_silence(&mut self, now: u64, listening_since: u64) -> Option<News> {
+        if self.pairing.is_none() || !self.is_working() || now.saturating_sub(self.last_seen.max(listening_since)) < LOST_MS {
             return None;
         }
         self.quiet = true;
@@ -146,6 +165,29 @@ impl Memory {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn being_frozen_is_not_the_laptop_going_silent() {
+        let mut m = paired();
+        m.state = Some(state(true));
+        let mut attention = Attention::default();
+        // opened after hours: nothing was heard because nobody was listening
+        let opened = T + 300 * MIN;
+        let since = attention.since(opened);
+        assert_eq!(m.check_silence(opened, since), None);
+        // minute by minute, the silence becomes real
+        for minute in 1..15 {
+            let now = opened + minute * MIN;
+            let since = attention.since(now);
+            assert_eq!(m.check_silence(now, since), None);
+        }
+        // frozen again just before the limit: starts over
+        let back = opened + 60 * MIN;
+        assert_eq!(attention.since(back), back);
+        let now = back + MIN;
+        assert_eq!(attention.since(now), back);
+        assert!(m.check_silence(back + LOST_MS, back).is_some());
+    }
 
     const T: u64 = 1_800_000_000_000;
     const MIN: u64 = 60_000;
@@ -225,25 +267,25 @@ mod tests {
     fn tells_once_when_the_laptop_goes_silent_and_when_it_is_back() {
         let mut m = paired();
         m.receive(T, &laptop("1", T, json!({ "is": "alive", "state": state(true) })));
-        assert_eq!(m.check_silence(T + LOST_MS - 1), None);
-        let Some(News::Alert { event }) = m.check_silence(T + LOST_MS) else { panic!() };
+        assert_eq!(m.check_silence(T + LOST_MS - 1, 0), None);
+        let Some(News::Alert { event }) = m.check_silence(T + LOST_MS, 0) else { panic!() };
         assert_eq!((event.kind.as_str(), event.at), ("lost", T + LOST_MS));
-        assert_eq!(m.check_silence(T + 2 * LOST_MS), None);
+        assert_eq!(m.check_silence(T + 2 * LOST_MS, 0), None);
         m.receive(T + 3 * LOST_MS, &laptop("2", T + 3 * LOST_MS, json!({ "is": "alive", "state": state(true) })));
         assert_eq!(m.history.last().unwrap().kind, "back");
-        assert!(m.check_silence(T + 4 * LOST_MS).is_some(), "counts again");
+        assert!(m.check_silence(T + 4 * LOST_MS, 0).is_some(), "counts again");
     }
 
     #[test]
     fn silence_is_normal_after_sleeping_or_with_no_mode_on() {
         let mut m = paired();
         m.receive(T, &laptop("1", T, json!({ "is": "alive", "state": state(false) })));
-        assert_eq!(m.check_silence(T + 9 * LOST_MS), None);
+        assert_eq!(m.check_silence(T + 9 * LOST_MS, 0), None);
         let mut m = paired();
         m.receive(T, &laptop("1", T, json!({ "is": "alive", "state": state(true) })));
         let news = m.receive(T, &laptop("2", T + 1, json!({ "is": "stopping", "reason": "StoppedOverheat" })));
         assert_eq!(news, Some(News::Alert { event: Event { at: T + 1, kind: "stopping".into(), reason: Some("StoppedOverheat".into()) } }));
-        assert_eq!(m.check_silence(T + 9 * LOST_MS), None);
+        assert_eq!(m.check_silence(T + 9 * LOST_MS, 0), None);
     }
 
     #[test]

@@ -31,6 +31,7 @@ Keeps the screen on, keeps running with the lid closed<br />and shows what matte
 | 📊 **Your machine at a glance** | CPU, NVIDIA GPU, RAM, disk, battery and temperatures. |
 | 🔌 **Ports in use** | Find out who is holding `:3000` and end it in two clicks. |
 | 📱 **On your phone** | Heat, battery and power alerts, with buttons to act from wherever you are. |
+| ⌨️ **Keyboard shortcut** | Pick the keys in Settings and open Notivago from anywhere. |
 
 ## Install
 
@@ -39,16 +40,17 @@ Get it from the [releases page](https://github.com/Salientekill/notivago/release
 | System | File | Status |
 |---|---|---|
 | Windows 10 and 11 | `Notivago_…_x64-setup.exe` | Tested in real use on Windows 11 |
-| Android 8 or newer | `Notivago_…_android.apk` | New in 0.2.0 |
+| Android 8 or newer | `Notivago_…_android.apk` | Tested in real use |
+| iPhone on iOS 16.4 or newer | `Notivago_…_iphone_unsigned.ipa` | 🧪 **Experimental**, [you sign it](#on-iphone) |
 | Linux with systemd | `.AppImage` or `.deb` | 🧪 **Experimental** |
 
 The Windows installer needs no administrator. It isn't signed yet, so SmartScreen may warn you: choose *More info*, then *Run anyway*.
 
-On Linux it builds, passes the automated tests and opens on a virtual screen, but **nobody has tried it by closing a real Linux laptop's lid yet**. Check it before relying on it, and [tell us how it went](https://github.com/Salientekill/notivago/issues). Clicking the icon opens a menu; GNOME needs the AppIndicator extension; on Wayland the system decides where the panel goes.
+On Linux it builds, passes the automated tests and opens on a virtual screen, but **nobody has tried it by closing a real Linux laptop's lid yet**. Check it before relying on it, and [tell us how it went](https://github.com/Salientekill/notivago/issues). Clicking the icon opens a menu; GNOME needs the AppIndicator extension; on Wayland the system decides where the panel goes, and the keyboard shortcut is not offered.
 
 ## On your phone
 
-1. Install the APK. It isn't on the Play Store, so Android asks you to allow the install.
+1. On Android, install the APK. It isn't on the Play Store, so the system asks you to allow the install. On iPhone, see [how to sign it](#on-iphone).
 2. On the laptop, open **Settings** and **Connect phone**, and choose which way the alerts travel.
 3. On the phone, scan the code on the laptop's screen.
 
@@ -63,6 +65,24 @@ With no phone connected, Notivago doesn't use the internet.
 
 > [!TIP]
 > Some phones, such as Xiaomi's, stop apps in the background. If alerts arrive late, allow Notivago with the buttons at the bottom of the app.
+
+### On iPhone
+
+The app isn't on the App Store. The `.ipa` comes **unsigned**, and each person signs it for their own device.
+
+1. Get the `.ipa` from the [releases page](https://github.com/Salientekill/notivago/releases).
+2. Sign and install it with the tool you prefer, such as AltStore, SideStore or Sideloadly.
+3. If the iPhone asks, turn on **Developer Mode** and trust your certificate in *Settings › General › VPN & Device Management*.
+4. Connect it to the laptop as on Android.
+
+Before choosing the iPhone, know that:
+
+- **Alerts only arrive while the app is open on screen.** When you open it, the history shows the last 12 hours.
+- With a free Apple account the signature lasts 7 days. After that you have to sign it again.
+- It was tried on a simulated iPhone, **not on a real device yet**. [Tell us how it went](https://github.com/Salientekill/notivago/issues).
+
+> [!CAUTION]
+> Whoever signs the app for you can change it. Prefer tools that use your own Apple account, and only get the `.ipa` from here.
 
 ## How it works
 
@@ -89,7 +109,7 @@ npm run tauri dev      # run in development mode
 npm run tauri build    # create the installer
 ```
 
-The Android app lives in `phone` and the server program in `relay`.
+The phone app lives in `phone` and the server program in `relay`.
 
 Tests: `npm test` and, inside `src-tauri`, `cargo test`. They never change your computer's power settings.
 

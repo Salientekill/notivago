@@ -12,9 +12,12 @@ use notivago_shared::relay::Relay;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::memory::{Event, Memory, News, read_code};
+use crate::memory::{Attention, Event, Memory, News, read_code};
 
 pub static CORE: OnceLock<Arc<Core>> = OnceLock::new();
+
+/// Outside its screen the app stands still, without a background service.
+const FREEZES: bool = cfg!(target_os = "ios");
 
 type Teller = Box<dyn Fn(&News) + Send + Sync>;
 
@@ -26,7 +29,9 @@ pub struct Core {
     tell: Teller,
     /// Grows with every pairing, which retires older listeners.
     generation: AtomicU64,
-    connected: AtomicUsize,
+    /// Live connections of the current generation.
+    connected: Mutex<Arc<AtomicUsize>>,
+    attention: Mutex<Attention>,
     bell: (Mutex<()>, Condvar),
 }
 
@@ -62,7 +67,8 @@ impl Core {
             name: name.into(),
             tell,
             generation: AtomicU64::new(0),
-            connected: AtomicUsize::new(0),
+            connected: Default::default(),
+            attention: Default::default(),
             bell: Default::default(),
         });
         core.start_listening();
@@ -83,7 +89,7 @@ impl Core {
         View {
             paired: m.pairing.is_some(),
             confirmed: m.confirmed,
-            connected: self.connected.load(Ordering::SeqCst) > 0,
+            connected: locked(&self.connected).load(Ordering::SeqCst) > 0,
             working: m.is_working(),
             state: m.state.clone(),
             state_at: m.state_at,
@@ -133,20 +139,29 @@ impl Core {
         self.bell.1.notify_all();
     }
 
+    /// Back on screen after being frozen: the old connections may be dead
+    /// without knowing it, so they are left behind.
+    pub fn reconnect(self: &Arc<Self>) {
+        self.start_listening();
+        self.nudge();
+    }
+
     fn rest(&self, seconds: u64) {
         let _ = self.bell.1.wait_timeout(locked(&self.bell.0), Duration::from_secs(seconds));
     }
 
     fn start_listening(self: &Arc<Self>) {
         let generation = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
+        let connected = Arc::new(AtomicUsize::new(0));
+        *locked(&self.connected) = connected.clone();
         let servers = locked(&self.memory).pairing.as_ref().map_or(vec![], |p| p.servers.clone());
         for server in servers {
-            let core = self.clone();
-            std::thread::spawn(move || core.listen(&server, generation));
+            let (core, connected) = (self.clone(), connected.clone());
+            std::thread::spawn(move || core.listen(&server, generation, &connected));
         }
     }
 
-    fn listen(&self, server: &str, generation: u64) {
+    fn listen(&self, server: &str, generation: u64, connected: &AtomicUsize) {
         let relay = Relay::new(server);
         let current = || self.generation.load(Ordering::SeqCst) == generation;
         let (topic, last_seen) = {
@@ -164,7 +179,7 @@ impl Core {
             let result = relay.listen(&topic, &mut since, |message| {
                 if !counted {
                     counted = true;
-                    self.connected.fetch_add(1, Ordering::SeqCst);
+                    connected.fetch_add(1, Ordering::SeqCst);
                     (self.tell)(&News::Updated);
                 }
                 pause = 2;
@@ -175,7 +190,7 @@ impl Core {
                 current()
             });
             if counted {
-                self.connected.fetch_sub(1, Ordering::SeqCst);
+                connected.fetch_sub(1, Ordering::SeqCst);
             }
             if result.is_err() || !counted {
                 self.rest(pause);
@@ -196,7 +211,9 @@ impl Core {
     }
 
     fn check_silence(&self) {
-        let news = locked(&self.memory).check_silence(unix_ms());
+        let now = unix_ms();
+        let since = if FREEZES { locked(&self.attention).since(now) } else { 0 };
+        let news = locked(&self.memory).check_silence(now, since);
         if let Some(news) = news {
             self.save();
             (self.tell)(&news);
@@ -219,6 +236,35 @@ impl Core {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reconnects_without_waiting_for_the_dead_connection() {
+        use std::io::{Read, Write};
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let place = format!("http://{}#tok", server.local_addr().unwrap());
+        let accept = || {
+            let (mut stream, _) = server.accept().unwrap();
+            let _ = stream.read(&mut [0; 2048]).unwrap();
+            write!(stream, "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{{\"id\":\"o\",\"event\":\"open\"}}\n").unwrap();
+            stream
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let pairing = read_code(&Secret::generate().pairing_link(&place), "d1").unwrap();
+        std::fs::write(dir.path().join("laptop.json"), serde_json::to_vec(&Memory::new(pairing)).unwrap()).unwrap();
+        let core = Core::open(dir.path(), "iPhone", Box::new(|_| {}));
+        let becomes = |on: bool| (0..100).any(|_| {
+            std::thread::sleep(Duration::from_millis(50));
+            core.view().connected == on
+        });
+        let _dead = accept(); // says nothing more, and never closes
+        assert!(becomes(true));
+        core.reconnect();
+        assert!(!core.view().connected);
+        let fresh = accept();
+        assert!(becomes(true));
+        drop(fresh);
+        assert!(becomes(false), "the dead connection must not count");
+    }
 
     #[test]
     fn remembers_the_laptop_and_forgets_on_request() {

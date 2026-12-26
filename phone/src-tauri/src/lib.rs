@@ -52,6 +52,14 @@ fn forget() {
     }
 }
 
+/// The iPhone's screen calls this when it comes back.
+#[tauri::command]
+fn reconnect() {
+    if let Some(core) = CORE.get() {
+        core.reconnect();
+    }
+}
+
 #[tauri::command]
 fn take_opened() -> Option<String> {
     OPENED.lock().unwrap_or_else(PoisonError::into_inner).take()
@@ -66,13 +74,25 @@ fn open_settings(which: String) {
     let _ = which;
 }
 
+/// The pairing key must not end up in a copy of the phone on iCloud.
+#[cfg(target_os = "ios")]
+fn keep_out_of_backups(folder: &std::path::Path) {
+    use objc2_foundation::{NSNumber, NSString, NSURL, NSURLIsExcludedFromBackupKey};
+    let url = NSURL::fileURLWithPath(&NSString::from_str(&folder.to_string_lossy()));
+    let yes = NSNumber::new_bool(true);
+    // SAFETY: this key takes a boolean number.
+    if let Err(e) = unsafe { url.setResourceValue_forKey_error(Some(yes.as_ref()), NSURLIsExcludedFromBackupKey) } {
+        eprintln!("cannot leave the folder out of backups: {e}");
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default();
-    #[cfg(target_os = "android")]
+    #[cfg(mobile)]
     let builder = builder.plugin(tauri_plugin_barcode_scanner::init());
     builder
-        .invoke_handler(tauri::generate_handler![view, pair, ask, forget, take_opened, open_settings])
+        .invoke_handler(tauri::generate_handler![view, pair, ask, forget, reconnect, take_opened, open_settings])
         .setup(|app| {
             let _ = SCREEN.set(app.handle().clone());
             #[cfg(not(target_os = "android"))]
@@ -80,7 +100,10 @@ pub fn run() {
                 use tauri::Manager;
                 let folder = app.path().app_data_dir()?;
                 std::fs::create_dir_all(&folder)?;
-                CORE.get_or_init(|| core::Core::open(&folder, "Desktop", Box::new(show)));
+                #[cfg(target_os = "ios")]
+                keep_out_of_backups(&folder);
+                let name = if cfg!(target_os = "ios") { "iPhone" } else { "Desktop" };
+                CORE.get_or_init(|| core::Core::open(&folder, name, Box::new(show)));
             }
             Ok(())
         })

@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { el, icon, setText, svg } from "../../src/dom";
 import { formatPercent, formatRemaining, formatTemp, heatLevel } from "../../src/format";
-import { type Ask, type Busy, formatAge, mark, readOpened } from "./logic";
+import { type Ask, type Busy, formatAge, isIphone, mark, readOpened } from "./logic";
 import { type Word, isPortuguese, t, tName } from "./words";
 
 const ANSWER_MS = 20_000;
@@ -21,17 +21,23 @@ interface State {
   lid_closed: boolean | null;
   top: Busy[];
 }
+interface Happening {
+  at: number;
+  kind: string;
+  reason: string | null;
+}
 interface View {
   paired: boolean;
   confirmed: boolean;
   connected: boolean;
   state: State | null;
   state_at: number;
-  history: { at: number; kind: string; reason: string | null }[];
+  history: Happening[];
   servers: string[];
 }
-type News = { tell: "updated" | "alert" | "unpaired" } | { tell: "answer"; re: string; error: string | null };
+type News = { tell: "updated" | "unpaired" } | { tell: "alert"; event: Happening } | { tell: "answer"; re: string; error: string | null };
 
+const IPHONE = isIphone(navigator.userAgent);
 const app = document.querySelector("#app")!;
 document.documentElement.lang = isPortuguese() ? "pt-BR" : "en";
 
@@ -226,6 +232,7 @@ function mode(word: Word, symbol: "screen" | "lid", state: Keep, name: "set_scre
 }
 
 const clock = new Intl.DateTimeFormat(navigator.language, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+const describe = (e: Happening) => [tName(e.kind), tName(e.reason)].filter(Boolean).join(", ");
 
 function home(view: View): Node[] {
   const s = view.state;
@@ -251,7 +258,7 @@ function home(view: View): Node[] {
     }
     return row;
   });
-  const events = [...view.history].reverse().slice(0, 20).map((e) => el("li", {}, el("span", { className: "name" }, [tName(e.kind), tName(e.reason)].filter(Boolean).join(", ")), el("span", { className: "detail" }, clock.format(e.at))));
+  const events = [...view.history].reverse().slice(0, 20).map((e) => el("li", {}, el("span", { className: "name" }, describe(e)), el("span", { className: "detail" }, clock.format(e.at))));
   return [
     ...top,
     el("section", { className: "gauges" }, gauge("CPU", m.cpu_percent, m.zone_c, CPU_LIMIT_C, true), gauge("GPU", m.gpu_percent, m.gpu_c, GPU_LIMIT_C, false)),
@@ -261,7 +268,7 @@ function home(view: View): Node[] {
     ...(programs.length ? [el("section", { className: "card" }, el("h2", {}, t("busiest")), el("ul", {}, ...programs))] : []),
     button("suspend", () => void suspend(), "wide"),
     el("section", { className: "card" }, el("h2", {}, t("history")), events.length ? el("ul", {}, ...events) : el("p", { className: "detail" }, t("noHistory"))),
-    el("section", { className: "card" }, el("h2", {}, t("reliable")), el("p", { className: "detail" }, t("reliableText")), el("div", { className: "pair" }, button("allowBattery", () => void invoke("open_settings", { which: "battery" })), button("allowAutostart", () => void invoke("open_settings", { which: "autostart" })))),
+    IPHONE ? el("section", { className: "card" }, el("h2", {}, t("iphoneAlerts")), el("p", { className: "detail" }, t("iphoneAlertsText"))) : el("section", { className: "card" }, el("h2", {}, t("reliable")), el("p", { className: "detail" }, t("reliableText")), el("div", { className: "pair" }, button("allowBattery", () => void invoke("open_settings", { which: "battery" })), button("allowAutostart", () => void invoke("open_settings", { which: "autostart" })))),
     button("disconnect", () => void confirm("disconnectTitle", "disconnectText", "disconnect").then((yes) => {
       if (yes) void invoke("forget").then(refresh);
     }), "link"),
@@ -306,9 +313,17 @@ void listen<News>("news", ({ payload }) => {
     if (waitingFor) waitingFor(payload.error);
     else early.set(payload.re, payload.error);
   }
+  // Android has notifications for this.
+  if (IPHONE && payload.tell === "alert") {
+    latest++;
+    say(`${describe(payload.event)} · ${clock.format(payload.event.at)}`, true);
+  }
   void refresh();
 });
 void listen("opened", () => void openAsked());
-document.addEventListener("visibilitychange", () => void wake());
+document.addEventListener("visibilitychange", async () => {
+  if (IPHONE && !document.hidden) await invoke("reconnect");
+  await wake();
+});
 setInterval(() => !document.hidden && void refresh(), 30_000);
 void wake();

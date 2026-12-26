@@ -80,6 +80,12 @@ fn toggle_panel(app: &AppHandle) {
     }
 }
 
+/// The same keys close it, but only when the user is looking at it.
+pub fn shortcut_pressed(app: &AppHandle) {
+    let focused = app.get_webview_window(PANEL).is_some_and(|p| p.is_focused().unwrap_or(false));
+    if panel_visible() && focused { hide_panel(app) } else { show_panel(app) }
+}
+
 /// Bottom right of the area not covered by the taskbar.
 fn corner(monitor: &Monitor) -> (i32, i32) {
     let area = monitor.work_area();
@@ -122,6 +128,7 @@ pub fn hide_panel(app: &AppHandle) {
     {
         *LAST_HIDDEN.lock().unwrap() = Some(Instant::now());
         let _ = panel.hide();
+        crate::shortcut::stop_choosing(app);
         rest(app, true);
     }
 }

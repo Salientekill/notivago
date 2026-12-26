@@ -1,10 +1,11 @@
 {
-  "identifier": "android",
+  "identifier": "mobile",
   "windows": [
     "main"
   ],
   "platforms": [
-    "android"
+    "android",
+    "iOS"
   ],
   "permissions": [
     "barcode-scanner:default"
