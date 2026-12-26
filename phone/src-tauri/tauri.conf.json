@@ -8,5 +8,5 @@
     "windows": [{ "label": "main", "title": "Notivago", "width": 400, "height": 800 }],
     "security": { "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost" }
   },
-  "bundle": { "active": true, "icon": ["icons/32x32.png", "icons/icon.ico", "icons/icon.png"], "android": { "minSdkVersion": 26 } }
+  "bundle": { "active": true, "icon": ["icons/32x32.png", "icons/icon.ico", "icons/icon.png"], "android": { "minSdkVersion": 26 }, "iOS": { "minimumSystemVersion": "16.4" } }
 }

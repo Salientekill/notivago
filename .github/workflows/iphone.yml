@@ -1,0 +1,73 @@
+# The iPhone app, not signed: whoever installs it signs it with their account.
+name: iPhone
+on:
+  push:
+    branches: [main, iphone-app]
+    paths: ["phone/**", "shared/**", "relay/**", "src/**", ".github/workflows/iphone.yml", ".github/try-iphone.sh"]
+  pull_request:
+    paths: ["phone/**", "shared/**", "relay/**", "src/**", ".github/workflows/iphone.yml", ".github/try-iphone.sh"]
+permissions:
+  contents: read
+concurrency:
+  group: iphone-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: ipa, target: aarch64, triple: aarch64-apple-ios, options: --no-sign }
+          - { what: simulator, target: aarch64-sim, triple: aarch64-apple-ios-sim, options: --debug --no-sign }
+    name: ${{ matrix.what }}
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: phone/package-lock.json
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            phone/src-tauri
+            relay
+          key: iphone-${{ matrix.what }}
+      - run: rustup target add ${{ matrix.triple }}
+      - run: npm ci
+        working-directory: phone
+      # The Xcode project is generated: nothing in it is ours, except the icon.
+      - run: |
+          npx tauri ios init --ci
+          npx tauri icon src-tauri/icons/ios/AppIcon-512@2x.png --ios-color "#12122B"
+          npx tauri ios build ${{ matrix.options }} --target ${{ matrix.target }}
+          find src-tauri/gen/apple/build -maxdepth 3
+        working-directory: phone
+      - name: Check the package
+        if: matrix.what == 'ipa'
+        run: |
+          mkdir -p out && cp phone/src-tauri/gen/apple/build/arm64/*.ipa out/Notivago_iphone_unsigned.ipa
+          unzip -q out/Notivago_iphone_unsigned.ipa -d look
+          app=$(echo look/Payload/*.app)
+          plutil -p "$app/Info.plist"
+          for key in NSCameraUsageDescription CFBundleLocalizations CFBundleIcons; do plutil -extract $key xml1 -o - "$app/Info.plist" > /dev/null; done
+          test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = io.github.salientekill.notivago.phone
+          test "$(lipo -archs "$app/$(plutil -extract CFBundleExecutable raw "$app/Info.plist")")" = arm64
+          test ! -e "$app/embedded.mobileprovision"
+          ls -la out "$app"
+      - name: Use it on a simulated iPhone
+        if: matrix.what == 'simulator'
+        run: |
+          (cd relay && cargo build --locked)
+          (cd shared && cargo build --example laptop)
+          bash .github/try-iphone.sh phone/src-tauri/gen/apple/build/arm64-sim/*.app
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: iphone-${{ matrix.what }}
+          path: |
+            out/
+            shots/
+          if-no-files-found: ignore

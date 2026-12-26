@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { formatAge, mark, readOpened } from "./logic";
+import { formatAge, mark, readOpened, isIphone } from "./logic";
 import { words } from "./words";
 
 const java = { pid: 7, start_time: 99, name: "java.exe", cpu: 60, protected: false };
@@ -19,6 +19,11 @@ test("tells how old the news is", () => {
   expect(formatAge(5 * 60_000)).toBe("5 min");
   expect(formatAge(3 * 3_600_000)).toBe("3 h");
   expect(formatAge(50 * 3_600_000)).toBe("2 d");
+});
+test("tells an iPhone from an Android phone", () => {
+  expect(isIphone("Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15")).toBe(true);
+  expect(isIphone("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15")).toBe(true); // iPads say this
+  expect(isIphone("Mozilla/5.0 (Linux; Android 15; POCO F7 Ultra) AppleWebKit/537.36")).toBe(false);
 });
 test("both languages have the same words", () => {
   expect(Object.keys(words.en).sort()).toEqual(Object.keys(words.pt).sort());

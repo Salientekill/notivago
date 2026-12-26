@@ -28,6 +28,9 @@ export function readOpened(text: string | null, top: Busy[]): { kind: "suspend" 
   return program ? { kind: "end", program } : null;
 }
 
+/** iPads introduce themselves as Macs. */
+export const isIphone = (agent: string): boolean => /iPhone|iPad|Macintosh/.test(agent);
+
 export function formatAge(ms: number): string {
   const minutes = Math.floor(ms / 60_000);
   if (minutes < 1) return "";

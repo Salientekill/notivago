@@ -1751,6 +1751,7 @@ dependencies = [
  "base64 0.23.1",
  "jni",
  "notivago-shared",
+ "objc2-foundation",
  "serde",
  "serde_json",
  "tauri",
