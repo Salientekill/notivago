@@ -8,3 +8,4 @@ src-tauri/gen/schemas/
 *.log
 src-tauri/resources/
 phone/src-tauri/gen/schemas/
+phone/src-tauri/gen/apple/
