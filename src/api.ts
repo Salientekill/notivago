@@ -47,6 +47,8 @@ export interface PortEntry {
 
 export interface Settings {
   autostart: boolean;
+  /** Null where the system does not allow it. */
+  shortcut: { keys: string | null; working: boolean } | null;
   phone: { paired: string | null; pairing: number | null; servers: string[] };
 }
 
@@ -58,6 +60,9 @@ export interface PairingCode {
 
 export const getSettings = () => invoke<Settings>("get_settings");
 export const setAutostart = (on: boolean) => invoke<void>("set_autostart", { on });
+/** Frees the current keys while the user picks others. */
+export const chooseShortcut = (on: boolean) => invoke<void>("choose_shortcut", { on });
+export const setShortcut = (keys: string | null) => invoke<void>("set_shortcut", { keys });
 export interface ServerLogin {
   host: string;
   port: number;

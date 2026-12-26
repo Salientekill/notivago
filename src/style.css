@@ -107,6 +107,9 @@ button.language { display: grid; place-items: center; height: 28px; }
 .settings header h2 { margin: 0; }
 .row { display: flex; align-items: center; gap: 10px; justify-content: space-between; }
 .card.row { padding: 10px 12px; cursor: pointer; }
+.shortcut { padding: 10px 12px; display: grid; gap: 6px; }
+.keys { white-space: nowrap; }
+.keys.listening { border-color: var(--accent); }
 .phone { display: grid; gap: 10px; justify-items: stretch; }
 .primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; padding: 7px 12px; }
 .qr { width: 100%; max-width: 240px; justify-self: center; background: #fff; border-radius: 8px; fill: #0c1030; shape-rendering: crispEdges; }

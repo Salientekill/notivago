@@ -33,6 +33,7 @@ Mantém a tela ligada, continua rodando com a tampa fechada<br />e mostra o que 
 | 📊 **Sua máquina num olhar** | CPU, GPU NVIDIA, RAM, disco, bateria e temperaturas. |
 | 🔌 **Portas em uso** | Descubra quem está ocupando a `:3000` e encerre com dois cliques. |
 | 📱 **No seu celular** | Avisos de calor, bateria e tomada, com botões para agir de onde você estiver. |
+| ⌨️ **Atalho do teclado** | Escolha as teclas em Ajustes e abra o Notivago de qualquer lugar. |
 
 Fica ao lado do relógio. A coruja dorme quando nada está ligado e abre os olhos quando está mantendo algo acordado.
 
@@ -58,7 +59,7 @@ Ele compila, passa nos testes automáticos e abre numa tela virtual, mas **ningu
 
 - O clique no ícone abre um menu. Use *Abrir / Open* para ver o painel.
 - No GNOME, o ícone precisa da extensão AppIndicator.
-- No Wayland, é o sistema que escolhe a posição do painel.
+- No Wayland, é o sistema que escolhe a posição do painel, e o atalho do teclado não aparece em Ajustes.
 
 </details>
 
