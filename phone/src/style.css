@@ -53,7 +53,8 @@ button:hover { border-color: var(--accent); }
 .segments button { border: 0; background: none; padding: 3px; }
 .segments button:hover { background: var(--card); }
 .segments button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
-body { margin: 0; -webkit-tap-highlight-color: transparent; }
+/* The iPhone paints nothing below a page shorter than the screen. */
+body { margin: 0; min-height: 100vh; -webkit-tap-highlight-color: transparent; }
 #app { display: grid; gap: 14px; padding: calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 24px); max-width: 560px; margin: 0 auto; }
 h1 { font-size: 18px; }
 h2 { font-size: 15px; }

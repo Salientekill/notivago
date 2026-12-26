@@ -29,6 +29,10 @@ start() { xcrun simctl launch "$phone" $id -AppleLanguages '(pt-BR)' -AppleLocal
 start
 sleep 12
 xcrun simctl io "$phone" screenshot shots/1-welcome.png
+xcrun simctl ui "$phone" appearance dark
+sleep 2
+xcrun simctl io "$phone" screenshot shots/1-welcome-dark.png
+xcrun simctl ui "$phone" appearance light
 xcrun simctl terminate "$phone" $id
 
 token=only-for-this-simulator-0123456789
@@ -63,3 +67,6 @@ wait_for 20 "and got the answer" memory ".state_at > $before"
 memory '[.history[].kind] | index("lost") == null' && echo "ok: no false loss of contact"
 sleep 2
 xcrun simctl io "$phone" screenshot shots/4-back.png
+xcrun simctl ui "$phone" appearance dark
+sleep 2
+xcrun simctl io "$phone" screenshot shots/5-dark.png
