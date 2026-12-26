@@ -57,13 +57,35 @@ wait_for 20 "the alert arrived" memory '.history[-1].kind == "on_battery"'
 sleep 2
 xcrun simctl io "$phone" screenshot shots/3-alert.png
 
-xcrun simctl launch "$phone" com.apple.mobilesafari
-sleep 15
-asked=$(grep -c "asked Status" "$work/laptop.log" || true)
-before=$(jq .state_at "$folder/laptop.json")
-start
-wait_for 20 "back on screen, the app asked again" eval '[ "$(grep -c "asked Status" "$work/laptop.log")" -gt '"$asked"' ]'
-wait_for 20 "and got the answer" memory ".state_at > $before"
+requests() { grep -c "asked Status" "$work/laptop.log" || true; }
+more_than() { [ "$(requests)" -gt "$1" ]; }
+# More than once: coming back has failed on one run and passed on another.
+for round in 1 2 3; do
+  xcrun simctl launch "$phone" com.apple.mobilesafari
+  sleep 15
+  asked=$(requests)
+  before=$(jq .state_at "$folder/laptop.json")
+  start
+  left=20
+  until more_than "$asked"; do
+    left=$((left - 1))
+    if [ $left -eq 0 ]; then
+      echo "FAILED: back on screen (round $round), the app did not ask again in 20 s"
+      uptime
+      xcrun simctl io "$phone" screenshot shots/failed.png
+      # Slow or stuck? It fails either way, but the fix is not the same.
+      for _ in $(seq 60); do more_than "$asked" && break; sleep 1; done
+      more_than "$asked" && echo "SLOW: it asked later" || echo "STUCK: it never asked"
+      uptime
+      xcrun simctl io "$phone" screenshot shots/failed-later.png
+      xcrun simctl spawn "$phone" log show --last 3m --style compact --predicate 'process == "Notivago" OR process CONTAINS "WebContent"' | tail -150 || true
+      exit 1
+    fi
+    sleep 1
+  done
+  echo "ok: back on screen (round $round), the app asked again with $left s to spare"
+  wait_for 20 "and got the answer" memory ".state_at > $before"
+done
 memory '[.history[].kind] | index("lost") == null' && echo "ok: no false loss of contact"
 sleep 2
 xcrun simctl io "$phone" screenshot shots/4-back.png
