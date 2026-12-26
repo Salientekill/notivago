@@ -45,7 +45,7 @@ jobs:
       - name: Start the app on a virtual screen
         if: runner.os == 'Linux' && matrix.check == 'test'
         run: |
-          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=15 install -y xvfb dbus-x11 imagemagick
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=15 install -y xvfb dbus-x11 imagemagick openbox xdotool
           npx tauri build --debug --no-bundle
           cat > /tmp/smoke.sh <<'SH'
           app=src-tauri/target/debug/notivago
@@ -62,11 +62,46 @@ jobs:
           test "$colors" -gt 50
           SH
           xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- bash -e /tmp/smoke.sh
+      - name: Press the shortcut on a virtual screen
+        if: runner.os == 'Linux' && matrix.check == 'test'
+        run: |
+          cat > /tmp/keys.sh <<'SH'
+          openbox & sleep 1
+          app=src-tauri/target/debug/notivago
+          data="$HOME/.local/share/io.github.salientekill.notivago"
+          mkdir -p "$data"
+          colors() {
+            import -window root "shortcut-$1.png"
+            convert "shortcut-$1.png" -crop 360x600+900+180 -unique-colors -format '%w' info:
+          }
+          press() { xdotool key --clearmodifiers ctrl+alt+n; sleep 3; }
+          expect() { # name, shown or hidden
+            n=$(colors "$1"); echo "$1: $n colors, should be $2"
+            if [ "$2" = shown ]; then test "$n" -gt 50; else test "$n" -le 50; fi
+          }
+          rm -f "$data/shortcut"
+          $app & pid=$!
+          sleep 8
+          expect 1-started hidden
+          press; expect 2-no-shortcut-chosen hidden
+          kill $pid; wait $pid || true
+          printf 'Control+Alt+KeyN' > "$data/shortcut"
+          $app & pid=$!
+          sleep 8
+          press; expect 3-pressed shown
+          press; expect 4-pressed-again hidden
+          press; expect 5-and-again shown
+          kill -0 $pid
+          kill $pid
+          SH
+          xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- bash -e /tmp/keys.sh
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Linux' && matrix.check == 'test' && !cancelled()
         with:
           name: linux-panel
-          path: panel.png
+          path: |
+            panel.png
+            shortcut-*.png
           if-no-files-found: ignore
   phone:
     runs-on: ubuntu-24.04
