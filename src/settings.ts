@@ -3,13 +3,15 @@ import { el, icon, setText, svg } from "./dom";
 import { formatRemaining } from "./format";
 import { t } from "./i18n";
 import { serverSteps } from "./server";
+import { shortcutRow } from "./shortcut-row";
 
 const REFRESH_MS = 1000;
 
-/** The settings window: start with the computer, and the phone. */
+/** The settings window: start with the computer, the shortcut and the phone. */
 export function settingsDialog() {
   const autostart = el("input", { type: "checkbox", className: "switch" });
   autostart.setAttribute("role", "switch");
+  const shortcut = shortcutRow();
   const phone = el("div", { className: "phone" });
   const error = el("p", { className: "hint error", hidden: true }, t("failed"));
   error.setAttribute("role", "alert");
@@ -21,6 +23,7 @@ export function settingsDialog() {
     { className: "settings" },
     el("header", {}, title, close),
     el("label", { className: "card row" }, el("span", { className: "text" }, el("b", {}, t("autostart")), el("span", { className: "detail" }, t("autostartHint"))), autostart),
+    shortcut.node,
     phone,
     error,
   );
@@ -87,6 +90,7 @@ export function settingsDialog() {
   async function refresh(): Promise<void> {
     const s = await api.getSettings();
     autostart.checked = s.autostart;
+    shortcut.show(s.shortcut);
     const { paired, pairing, servers } = s.phone;
     if (pairing === null) code = null;
     const state = choosing ? "choosing" : paired !== null ? "paired" : pairing !== null && code ? "pairing" : "off";
@@ -102,6 +106,7 @@ export function settingsDialog() {
   close.addEventListener("click", () => node.close());
   node.addEventListener("close", () => {
     clearInterval(timer);
+    shortcut.stop();
     if (choosing) void api.pinPanel(false).catch(console.error);
     choosing = false;
     shown = "";

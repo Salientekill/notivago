@@ -31,6 +31,7 @@ Keeps the screen on, keeps running with the lid closed<br />and shows what matte
 | 📊 **Your machine at a glance** | CPU, NVIDIA GPU, RAM, disk, battery and temperatures. |
 | 🔌 **Ports in use** | Find out who is holding `:3000` and end it in two clicks. |
 | 📱 **On your phone** | Heat, battery and power alerts, with buttons to act from wherever you are. |
+| ⌨️ **Keyboard shortcut** | Pick the keys in Settings and open Notivago from anywhere. |
 
 ## Install
 
@@ -45,7 +46,7 @@ Get it from the [releases page](https://github.com/Salientekill/notivago/release
 
 The Windows installer needs no administrator. It isn't signed yet, so SmartScreen may warn you: choose *More info*, then *Run anyway*.
 
-On Linux it builds, passes the automated tests and opens on a virtual screen, but **nobody has tried it by closing a real Linux laptop's lid yet**. Check it before relying on it, and [tell us how it went](https://github.com/Salientekill/notivago/issues). Clicking the icon opens a menu; GNOME needs the AppIndicator extension; on Wayland the system decides where the panel goes.
+On Linux it builds, passes the automated tests and opens on a virtual screen, but **nobody has tried it by closing a real Linux laptop's lid yet**. Check it before relying on it, and [tell us how it went](https://github.com/Salientekill/notivago/issues). Clicking the icon opens a menu; GNOME needs the AppIndicator extension; on Wayland the system decides where the panel goes, and the keyboard shortcut is not offered.
 
 ## On your phone
 

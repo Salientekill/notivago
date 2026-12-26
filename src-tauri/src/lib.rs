@@ -7,6 +7,7 @@ mod processes;
 mod remote;
 mod session;
 mod settings;
+mod shortcut;
 mod tray;
 
 #[cfg(windows)]
@@ -257,7 +258,9 @@ pub fn run() {
             settings::server_run,
             settings::start_pairing,
             settings::unpair,
-            settings::set_autostart
+            settings::set_autostart,
+            shortcut::choose_shortcut,
+            shortcut::set_shortcut
         ])
         .setup(|app| {
             let backup = app.path().app_data_dir()?.join("lid-backup.json");
@@ -271,6 +274,7 @@ pub fn run() {
             app.manage(Remote::open(&folder, settings::forced_servers(), PhoneHost(app.handle().clone())));
             settings::first_run(app.handle());
             tray::create(app.handle())?;
+            shortcut::start(app.handle(), folder.join("shortcut"));
             if app.state::<App>().controller().notice.is_some() {
                 tray::show_panel(app.handle()); // the user must see it
             }

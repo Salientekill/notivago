@@ -26,6 +26,7 @@ tauri-plugin-single-instance = "2"
 tauri-plugin-autostart = "2"
 russh = { version = "0.66.2", default-features = false, features = ["ring"] }
 tokio = { version = "1.55.0", features = ["rt", "net", "time", "io-util"] }
+tauri-plugin-global-shortcut = "2"
 
 [profile.release]
 codegen-units = 1

@@ -1,4 +1,4 @@
-//! Commands of the settings window: start with the computer, and the phone.
+//! Commands of the settings window: start with the computer, the shortcut and the phone.
 
 use std::collections::BTreeMap;
 
@@ -10,10 +10,12 @@ use tauri_plugin_autostart::ManagerExt;
 use crate::remote::relay::PUBLIC_SERVER;
 use crate::remote::setup::{self, Action, Login};
 use crate::remote::{Remote, RemoteStatus};
+use crate::shortcut;
 
 #[derive(Serialize)]
 pub struct Settings {
     autostart: bool,
+    shortcut: Option<shortcut::Status>,
     phone: RemoteStatus,
 }
 
@@ -44,7 +46,7 @@ pub fn first_run(app: &AppHandle) {
 
 #[tauri::command]
 pub fn get_settings(app: AppHandle, remote: State<Remote>) -> Settings {
-    Settings { autostart: app.autolaunch().is_enabled().unwrap_or(false), phone: remote.status() }
+    Settings { autostart: app.autolaunch().is_enabled().unwrap_or(false), shortcut: shortcut::status(&app), phone: remote.status() }
 }
 
 #[tauri::command]
