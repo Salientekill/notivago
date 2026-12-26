@@ -76,8 +76,32 @@ jobs:
           name: phone
           if-no-files-found: error
           path: phone/src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk
+  # Not signed: whoever installs it signs it with their account.
+  iphone:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: phone/package-lock.json
+      - run: rustup target add aarch64-apple-ios
+      - run: |
+          npm ci
+          npx tauri ios init --ci
+          npx tauri icon src-tauri/icons/ios/AppIcon-512@2x.png --ios-color "#12122B"
+          npx tauri ios build --no-sign --target aarch64
+          mkdir out && cp src-tauri/gen/apple/build/arm64/*.ipa "out/Notivago_${GITHUB_REF_NAME#v}_iphone_unsigned.ipa"
+        working-directory: phone
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iphone-ipa
+          if-no-files-found: error
+          path: phone/out/*.ipa
   publish:
-    needs: [build, phone]
+    needs: [build, phone, iphone]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
