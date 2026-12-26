@@ -43,7 +43,8 @@ Baixe na [página de versões](https://github.com/Salientekill/notivago/releases
 | Sistema | Arquivo | Situação |
 |---|---|---|
 | Windows 10 e 11 | `Notivago_…_x64-setup.exe` | Testado em uso real no Windows 11 |
-| Android 8 ou mais novo | `Notivago_…_android.apk` | Novo na 0.2.0 |
+| Android 8 ou mais novo | `Notivago_…_android.apk` | Testado em uso real |
+| iPhone com iOS 16.4 ou mais novo | `Notivago_…_iphone_unsigned.ipa` | 🧪 **Experimental**, [você assina](#no-iphone) |
 | Linux com systemd | `.AppImage` ou `.deb` | 🧪 **Experimental** |
 
 O instalador do Windows não pede administrador. Como ainda não é assinado, o SmartScreen pode avisar: clique em *Mais informações* e *Executar assim mesmo*.
@@ -63,7 +64,7 @@ Ele compila, passa nos testes automáticos e abre numa tela virtual, mas **ningu
 
 ## No celular
 
-1. Instale o APK. Ele está fora da Play Store, então o Android pede para permitir a instalação.
+1. No Android, instale o APK. Ele está fora da Play Store, então o sistema pede para permitir a instalação. No iPhone, veja [como assinar](#no-iphone).
 2. No notebook, abra **Ajustes** e **Conectar celular**, e escolha por onde passam os avisos.
 3. No celular, toque em **Ler código** e aponte para a tela.
 
@@ -78,6 +79,24 @@ Sem celular conectado, o Notivago não usa a internet.
 
 > [!TIP]
 > Alguns celulares, como os da Xiaomi, param apps em segundo plano. Se os avisos atrasarem, libere o Notivago nos botões do fim da tela do app.
+
+### No iPhone
+
+O app não está na App Store. O arquivo `.ipa` vem **sem assinatura**, e cada pessoa assina o seu para o próprio aparelho.
+
+1. Baixe o `.ipa` na [página de versões](https://github.com/Salientekill/notivago/releases).
+2. Assine e instale com a ferramenta que preferir, como AltStore, SideStore ou Sideloadly.
+3. Se o iPhone pedir, ative o **Modo de Desenvolvedor** e confie no seu certificado em *Ajustes › Geral › VPN e Gerenciamento de Dispositivo*.
+4. Conecte ao notebook como no Android.
+
+Antes de escolher o iPhone, saiba que:
+
+- **Os avisos só chegam com o app aberto na tela.** Ao abrir, o histórico mostra as últimas 12 horas.
+- Com uma conta Apple gratuita, a assinatura vale 7 dias. Depois é preciso assinar de novo.
+- Ele foi testado num iPhone simulado, **ainda não num aparelho de verdade**. [Conte como foi](https://github.com/Salientekill/notivago/issues).
+
+> [!CAUTION]
+> Quem assina o app por você pode alterá-lo. Prefira ferramentas que usam a sua própria conta Apple, e baixe o `.ipa` só daqui.
 
 ## Como funciona
 
@@ -111,7 +130,7 @@ npm run tauri dev      # abre em modo de desenvolvimento
 npm run tauri build    # gera o instalador
 ```
 
-O app Android fica em `phone` e o programa do servidor em `relay`.
+O app de celular fica em `phone` e o programa do servidor em `relay`.
 
 Testes: `npm test` e, dentro de `src-tauri`, `cargo test`. Eles nunca mudam a energia do seu computador.
 
