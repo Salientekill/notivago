@@ -70,20 +70,40 @@ pub fn panel_visible() -> bool {
     VISIBLE.load(Ordering::Relaxed)
 }
 
+fn just_hidden() -> bool {
+    LAST_HIDDEN.lock().unwrap().is_some_and(|at| at.elapsed() < Duration::from_millis(300))
+}
+
 fn toggle_panel(app: &AppHandle) {
-    let just_hidden = LAST_HIDDEN
-        .lock()
-        .unwrap()
-        .is_some_and(|at| at.elapsed() < Duration::from_millis(300));
-    if !just_hidden {
+    if !just_hidden() {
         show_panel(app);
     }
 }
 
-/// The same keys close it, but only when the user is looking at it.
+#[derive(Debug, PartialEq)]
+enum Turn {
+    Show,
+    Hide,
+    Nothing,
+}
+
+/// The same keys close it, but only when the user is looking at it. On Linux
+/// the keys take its focus, so it may have closed already.
+fn turn(visible: bool, focused: bool, just_hidden: bool) -> Turn {
+    match (visible, focused) {
+        (true, true) => Turn::Hide,
+        (false, _) if just_hidden => Turn::Nothing,
+        _ => Turn::Show,
+    }
+}
+
 pub fn shortcut_pressed(app: &AppHandle) {
     let focused = app.get_webview_window(PANEL).is_some_and(|p| p.is_focused().unwrap_or(false));
-    if panel_visible() && focused { hide_panel(app) } else { show_panel(app) }
+    match turn(panel_visible(), focused, just_hidden()) {
+        Turn::Show => show_panel(app),
+        Turn::Hide => hide_panel(app),
+        Turn::Nothing => {}
+    }
 }
 
 /// Bottom right of the area not covered by the taskbar.
@@ -140,4 +160,20 @@ pub fn rest(app: &AppHandle, asleep: bool) {
         return;
     };
     crate::sys::webview::rest(&panel, asleep);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_shortcut_opens_and_closes() {
+        assert_eq!(turn(false, false, false), Turn::Show);
+        assert_eq!(turn(true, true, false), Turn::Hide);
+        // pinned, behind the window the user is in
+        assert_eq!(turn(true, false, false), Turn::Show);
+        // Linux takes the focus away when the keys go down, which hides the
+        // panel before we hear of them
+        assert_eq!(turn(false, false, true), Turn::Nothing);
+    }
 }
