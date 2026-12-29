@@ -28,7 +28,7 @@ Keeps the screen on, keeps running with the lid closed<br />and shows what matte
 | 🖥️ **Screen always on** | For 1 hour, 2 hours or until you turn it off. |
 | 💻 **Lid closed, work running** | Builds, downloads and servers keep going. Your original setting comes back when you turn the mode off. |
 | 🌡️ **Real protection** | Too hot or low on battery, the mode turns itself off and the laptop sleeps. |
-| 📊 **Your machine at a glance** | CPU, NVIDIA GPU, RAM, disk, battery and temperatures. |
+| 📊 **Your machine at a glance** | CPU, NVIDIA GPU, RAM, disk, battery and temperatures, SSD included. |
 | 🔌 **Ports in use** | Find out who is holding `:3000` and end it in two clicks. |
 | 📱 **On your phone** | Heat, battery and power alerts, with buttons to act from wherever you are. |
 | ⌨️ **Keyboard shortcut** | Pick the keys in Settings and open Notivago from anywhere. |
@@ -96,6 +96,7 @@ On Windows the original lid setting is saved to disk before anything changes. If
 **Known limits**
 
 - On Windows the CPU temperature is approximate (hence the `~`) and only shows up once the sensor has moved.
+- The battery temperature only shows up on computers that report it, and many do not.
 - Only NVIDIA GPUs are shown.
 - On Modern Standby (S0) laptops running on battery, Windows may sleep even with the mode on. Check yours with `powercfg /a`.
 

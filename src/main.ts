@@ -66,12 +66,15 @@ function meter(label: Key) {
   const value = el("strong");
   const fill = el("i");
   const detail = el("span", { className: "detail" });
-  const node = el("div", { className: "card meter" }, el("span", { className: "label" }, t(label)), value, el("span", { className: "bar" }, fill), detail);
+  const temp = el("span", { className: "temp", hidden: true });
+  const node = el("div", { className: "card meter" }, el("span", { className: "label" }, t(label)), value, el("span", { className: "bar" }, fill), temp, detail);
   return {
     node,
-    set(percent: number | null, text: string, low = false) {
+    set(percent: number | null, text: string, c: number | null = null, low = false) {
       setText(value, formatPercent(percent));
       setText(detail, text);
+      temp.hidden = c === null; // most batteries do not tell
+      setText(temp, formatTemp(c, false));
       fill.style.scale = `${(percent ?? 0) / 100} 1`;
       node.classList.toggle("low", low);
     },
@@ -226,9 +229,9 @@ function render(): void {
     cpu.set(m.cpu_percent, m.zone_c);
     gpu.set(m.gpu_percent, m.gpu_c);
     ram.set(share(m.ram_used, m.ram_total), formatUsage(m.ram_used, m.ram_total));
-    disk.set(share(m.disk_used, m.disk_total), formatUsage(m.disk_used, m.disk_total));
+    disk.set(share(m.disk_used, m.disk_total), formatUsage(m.disk_used, m.disk_total), m.disk_c);
     const low = m.battery_percent !== null && m.battery_percent <= LOW_BATTERY && !m.on_ac;
-    battery.set(m.battery_percent, t(m.on_ac ? "pluggedIn" : "onBattery"), low);
+    battery.set(m.battery_percent, t(m.on_ac ? "pluggedIn" : "onBattery"), m.battery_c, low);
     screen.set(state.screen);
     lid.set(state.lid);
     document.body.classList.toggle("awake", state.screen.on || state.lid.on);
