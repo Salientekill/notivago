@@ -18,9 +18,9 @@ jobs:
       matrix:
         include:
           - { what: ipa, target: aarch64, triple: aarch64-apple-ios, options: --no-sign }
-          - { what: simulator, target: x86_64, triple: x86_64-apple-ios, options: --debug --no-sign }
+          - { what: simulator, target: aarch64-sim, triple: aarch64-apple-ios-sim, options: --debug --no-sign }
     name: ${{ matrix.what }}
-    runs-on: macos-26-intel # macos-latest often has no machine free
+    runs-on: macos-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -62,7 +62,7 @@ jobs:
         run: |
           (cd relay && cargo build --locked)
           (cd shared && cargo build --example laptop)
-          bash .github/try-iphone.sh "$(find phone/src-tauri/gen/apple/build -maxdepth 2 -name '*.app' | head -1)"
+          bash .github/try-iphone.sh phone/src-tauri/gen/apple/build/arm64-sim/*.app
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:

@@ -78,7 +78,7 @@ jobs:
           path: phone/src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk
   # Not signed: whoever installs it signs it with their account.
   iphone:
-    runs-on: macos-26-intel # macos-latest often has no machine free
+    runs-on: macos-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
