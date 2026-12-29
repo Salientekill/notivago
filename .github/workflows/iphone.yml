@@ -12,14 +12,8 @@ concurrency:
   group: iphone-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  # One machine for both: GitHub often has a single Mac free, or none.
   build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { what: ipa, target: aarch64, triple: aarch64-apple-ios, options: --no-sign }
-          - { what: simulator, target: aarch64-sim, triple: aarch64-apple-ios-sim, options: --debug --no-sign }
-    name: ${{ matrix.what }}
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
@@ -34,19 +28,17 @@ jobs:
           workspaces: |
             phone/src-tauri
             relay
-          key: iphone-${{ matrix.what }}
-      - run: rustup target add ${{ matrix.triple }}
+          key: iphone
+      - run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim
       - run: npm ci
         working-directory: phone
       # The Xcode project is generated: nothing in it is ours, except the icon.
       - run: |
           npx tauri ios init --ci
           npx tauri icon src-tauri/icons/ios/AppIcon-512@2x.png --ios-color "#12122B"
-          npx tauri ios build ${{ matrix.options }} --target ${{ matrix.target }}
-          find src-tauri/gen/apple/build -maxdepth 3
+          npx tauri ios build --no-sign --target aarch64
         working-directory: phone
       - name: Check the package
-        if: matrix.what == 'ipa'
         run: |
           mkdir -p out && cp phone/src-tauri/gen/apple/build/arm64/*.ipa out/Notivago_iphone_unsigned.ipa
           unzip -q out/Notivago_iphone_unsigned.ipa -d look
@@ -57,8 +49,9 @@ jobs:
           test "$(lipo -archs "$app/$(plutil -extract CFBundleExecutable raw "$app/Info.plist")")" = arm64
           test ! -e "$app/embedded.mobileprovision"
           ls -la out "$app"
+      - run: npx tauri ios build --debug --no-sign --target aarch64-sim
+        working-directory: phone
       - name: Use it on a simulated iPhone
-        if: matrix.what == 'simulator'
         run: |
           (cd relay && cargo build --locked)
           (cd shared && cargo build --example laptop)
@@ -66,7 +59,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: iphone-${{ matrix.what }}
+          name: iphone
           path: |
             out/
             shots/
