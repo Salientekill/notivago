@@ -66,6 +66,7 @@ header { display: flex; align-items: center; gap: 12px; }
 .dot.on { background: var(--accent); }
 .detail, .label { font-size: 13px; }
 .facts, .message { text-align: center; font-size: 13px; color: var(--muted); }
+.facts span { white-space: nowrap; } /* breaks between facts, not inside one */
 .error { color: var(--danger); }
 section.card { padding: 14px; display: grid; gap: 10px; }
 .segments button { padding: 9px; }
