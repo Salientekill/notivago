@@ -263,7 +263,7 @@ function home(view: View): Node[] {
   return [
     ...top,
     el("section", { className: "gauges" }, gauge("CPU", m.cpu_percent, m.zone_c, CPU_LIMIT_C, true), gauge("GPU", m.gpu_percent, m.gpu_c, GPU_LIMIT_C, false)),
-    el("p", { className: "facts" }, facts.join(" · ")),
+    el("p", { className: "facts" }, ...facts.flatMap((fact, i) => [i ? " · " : "", el("span", {}, fact)])),
     mode("keepScreen", "screen", s.screen, "set_screen"),
     mode("keepLid", "lid", s.lid, "set_lid"),
     ...(programs.length ? [el("section", { className: "card" }, el("h2", {}, t("busiest")), el("ul", {}, ...programs))] : []),
