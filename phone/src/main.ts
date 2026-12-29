@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { el, icon, setText, svg } from "../../src/dom";
-import { formatPercent, formatRemaining, formatTemp, heatLevel } from "../../src/format";
+import { formatPercent, formatRemaining, formatTemp, heatLevel, withTemp } from "../../src/format";
 import { type Ask, type Busy, formatAge, isIphone, mark, readOpened } from "./logic";
 import { type Word, isPortuguese, t, tName } from "./words";
 
@@ -15,7 +15,7 @@ interface Keep {
 }
 interface State {
   computer: string | null;
-  metrics: { cpu_percent: number | null; zone_c: number | null; gpu_percent: number | null; gpu_c: number | null; battery_percent: number | null; on_ac: boolean };
+  metrics: { cpu_percent: number | null; zone_c: number | null; gpu_percent: number | null; gpu_c: number | null; battery_percent: number | null; on_ac: boolean; disk_c?: number | null; battery_c?: number | null };
   screen: Keep;
   lid: Keep;
   lid_closed: boolean | null;
@@ -246,7 +246,8 @@ function home(view: View): Node[] {
   if (!s) return top;
   const m = s.metrics;
   const facts = [
-    `${t("battery")} ${formatPercent(m.battery_percent)}, ${t(m.on_ac ? "pluggedIn" : "onBattery")}`,
+    withTemp(`${t("battery")} ${formatPercent(m.battery_percent)}, ${t(m.on_ac ? "pluggedIn" : "onBattery")}`, m.battery_c),
+    ...(m.disk_c == null ? [] : [`${t("disk")} ${formatTemp(m.disk_c, false)}`]),
     ...(s.lid_closed === null ? [] : [t(s.lid_closed ? "lidClosed" : "lidOpen")]),
   ];
   const programs = s.top.filter((p) => p.cpu >= 0.5).map((p) => {

@@ -30,7 +30,7 @@ Mantém a tela ligada, continua rodando com a tampa fechada<br />e mostra o que 
 | 🖥️ **Tela sempre ligada** | Por 1 hora, 2 horas ou até você desligar. |
 | 💻 **Tampa fechada, trabalho rodando** | Compilações, downloads e servidores continuam. Sua configuração original volta quando você desliga o modo. |
 | 🌡️ **Proteção de verdade** | Com calor demais ou bateria baixa, o modo desliga sozinho e o notebook suspende. |
-| 📊 **Sua máquina num olhar** | CPU, GPU NVIDIA, RAM, disco, bateria e temperaturas. |
+| 📊 **Sua máquina num olhar** | CPU, GPU NVIDIA, RAM, disco, bateria e temperaturas, inclusive do SSD. |
 | 🔌 **Portas em uso** | Descubra quem está ocupando a `:3000` e encerre com dois cliques. |
 | 📱 **No seu celular** | Avisos de calor, bateria e tomada, com botões para agir de onde você estiver. |
 | ⌨️ **Atalho do teclado** | Escolha as teclas em Ajustes e abra o Notivago de qualquer lugar. |
@@ -118,6 +118,7 @@ No Windows, a configuração original da tampa é salva em disco antes de qualqu
 **Limites conhecidos**
 
 - No Windows, a temperatura da CPU é aproximada (por isso o `~`). Ela só aparece depois que o sensor variar.
+- A temperatura da bateria só aparece nos computadores que a informam, e muitos não informam.
 - A GPU só aparece se for NVIDIA.
 - Em notebooks com Modern Standby (S0), na bateria, o Windows pode suspender mesmo com o modo ligado. Confira o seu com `powercfg /a`.
 

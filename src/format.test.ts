@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { heatLevel, formatPercent, formatRemaining, formatTemp, formatUsage } from "./format";
+import { heatLevel, formatPercent, formatRemaining, formatTemp, formatUsage, withTemp } from "./format";
 
 test("missing readings show a dash, never zero", () => {
   expect(formatTemp(null, true)).toBe("—");
@@ -28,4 +28,9 @@ test("heat level follows the protection limit", () => {
   expect(heatLevel(84.9, 95)).toBe("ok");
   expect(heatLevel(85, 95)).toBe("warm");
   expect(heatLevel(95, 95)).toBe("hot");
+});
+test("a temperature is only added when there is one", () => {
+  expect(withTemp("na tomada", 31.4)).toBe("na tomada, 31 °C");
+  expect(withTemp("na tomada", null)).toBe("na tomada");
+  expect(withTemp("na tomada", undefined)).toBe("na tomada"); // from an older laptop
 });

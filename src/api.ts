@@ -19,7 +19,9 @@ export interface Metrics {
   ram_total: number | null;
   disk_used: number | null;
   disk_total: number | null;
+  disk_c: number | null;
   battery_percent: number | null;
+  battery_c: number | null;
   on_ac: boolean;
 }
 

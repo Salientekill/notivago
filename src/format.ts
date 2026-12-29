@@ -4,6 +4,10 @@ export function formatTemp(c: number | null, approx: boolean): string {
   return c === null ? MISSING : `${approx ? "~" : ""}${Math.round(c)} °C`;
 }
 
+export function withTemp(text: string, c: number | null | undefined): string {
+  return c == null ? text : `${text}, ${formatTemp(c, false)}`;
+}
+
 export function formatPercent(p: number | null): string {
   return p === null ? MISSING : `${Math.round(p)}%`;
 }

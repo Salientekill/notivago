@@ -1,5 +1,6 @@
 //! Reads CPU, GPU, memory, disk, battery and temperatures.
 
+use std::ops::RangeInclusive;
 use std::time::Duration;
 
 use nvml_wrapper::enum_wrappers::device::TemperatureSensor;
@@ -8,9 +9,11 @@ use sysinfo::System;
 
 use crate::probe::Probe;
 use crate::sys::info::{battery, load_nvml, system_disk};
+use crate::sys::sensors;
 use crate::sys::thermal::ThermalZone;
 
 const GPU_TIMEOUT: Duration = Duration::from_millis(500);
+const SENSORS_TIMEOUT: Duration = Duration::from_millis(200);
 
 /// `None` means the reading is unavailable, never zero.
 #[derive(Serialize, Clone, Default, Debug)]
@@ -23,7 +26,9 @@ pub struct Metrics {
     pub ram_total: Option<u64>,
     pub disk_used: Option<u64>,
     pub disk_total: Option<u64>,
+    pub disk_c: Option<f32>,
     pub battery_percent: Option<u8>,
+    pub battery_c: Option<f32>,
     pub on_ac: bool,
 }
 
@@ -31,6 +36,9 @@ pub struct Collector {
     system: Option<System>,
     /// Usage and temperature. The driver may hang, so it is asked elsewhere.
     gpu: Probe<(Option<u32>, Option<f32>)>,
+    /// Disk and battery temperatures, asked elsewhere for the same reason.
+    sensors: Probe<(Option<f32>, Option<f32>)>,
+    battery_filter: ZoneFilter,
     zone: Option<ThermalZone>,
     zone_filter: ZoneFilter,
     cpu_ready: bool,
@@ -50,14 +58,17 @@ impl Collector {
                     )
                 }
             }),
+            sensors: Probe::new(|| || (sensors::disk_c(), sensors::battery_c())),
+            battery_filter: ZoneFilter::new(),
             zone: ThermalZone::open(),
             zone_filter: ZoneFilter::new(),
             cpu_ready: false,
         }
     }
 
-    /// `with_gpu` is false when nobody needs it: asking wakes the GPU up.
-    pub fn read(&mut self, with_gpu: bool) -> Metrics {
+    /// `watched` is false when nobody needs the GPU, disk and battery sensors:
+    /// asking wakes the GPU up.
+    pub fn read(&mut self, watched: bool) -> Metrics {
         if let Some(system) = &mut self.system {
             system.refresh_cpu_usage();
             system.refresh_memory();
@@ -67,8 +78,10 @@ impl Collector {
         let cpu_percent = system.filter(|_| self.cpu_ready).map(System::global_cpu_usage);
         self.cpu_ready = true;
 
-        let gpu = if with_gpu { self.gpu.read(GPU_TIMEOUT) } else { None };
+        let gpu = if watched { self.gpu.read(GPU_TIMEOUT) } else { None };
         let (gpu_percent, gpu_c) = gpu.unwrap_or_default();
+        let sensors = if watched { self.sensors.read(SENSORS_TIMEOUT) } else { None };
+        let (disk_c, battery_c) = sensors.unwrap_or_default();
         let zone = self.zone.as_ref().and_then(ThermalZone::hottest_c);
         let disk = system_disk();
         let (battery_percent, on_ac) = battery();
@@ -81,14 +94,18 @@ impl Collector {
             ram_total: system.map(System::total_memory),
             disk_used: disk.map(|(used, _)| used),
             disk_total: disk.map(|(_, total)| total),
+            disk_c: disk_c.filter(|c| POSSIBLE_C.contains(c)),
             battery_percent,
+            battery_c: self.battery_filter.accept(battery_c),
             on_ac,
         }
     }
 }
 
-/// Many laptops expose a thermal zone that never changes. A sensor is trusted
-/// only after it has moved at least once.
+const POSSIBLE_C: RangeInclusive<f32> = 1.0..=125.0;
+
+/// Many laptops expose a thermal zone that never changes, and some batteries
+/// always say the same. A sensor is trusted only after it has moved.
 #[derive(Default)]
 pub struct ZoneFilter {
     first: Option<f32>,
@@ -101,7 +118,7 @@ impl ZoneFilter {
     }
 
     pub fn accept(&mut self, raw: Option<f32>) -> Option<f32> {
-        let value = raw.filter(|c| (1.0..=125.0).contains(c))?;
+        let value = raw.filter(|c| POSSIBLE_C.contains(c))?;
         let first = *self.first.get_or_insert(value);
         self.varied |= (value - first).abs() >= 0.5;
         self.varied.then_some(value)

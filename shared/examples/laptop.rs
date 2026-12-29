@@ -19,7 +19,7 @@ fn now() -> u64 {
 fn state() -> Value {
     json!({
         "computer": "Notebook de teste",
-        "metrics": { "cpu_percent": 23.0, "zone_c": 61.0, "gpu_percent": 8.0, "gpu_c": 52.0, "battery_percent": 84.0, "on_ac": true },
+        "metrics": { "cpu_percent": 23.0, "zone_c": 61.0, "gpu_percent": 8.0, "gpu_c": 52.0, "battery_percent": 84.0, "on_ac": true, "disk_c": 39.0, "battery_c": 31.0 },
         "screen": { "on": true, "remaining": null },
         "lid": { "on": true, "remaining": 5400 },
         "lid_closed": false,

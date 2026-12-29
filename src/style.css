@@ -51,9 +51,13 @@ header { display: flex; align-items: center; gap: 10px; }
 .gauge[data-heat="warm"] .temp, .gauge[data-heat="hot"] .temp { color: var(--heat); }
 
 .meters { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.meter { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 4px; padding: 8px 10px; }
+.meter { display: grid; grid-template: auto 11px auto / 1fr auto; align-items: baseline; gap: 4px; padding: 8px 10px; }
 .meter strong { font-variant-numeric: tabular-nums; }
 .meter .bar, .meter .detail { grid-column: 1 / -1; }
+.meter .bar { align-self: center; }
+/* The temperature shares the line of the bar. */
+.meter .bar:has(+ .temp:not([hidden])) { grid-column: 1; }
+.meter .temp { font-size: 11px; line-height: 1; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .meter .detail { font-size: 11px; white-space: nowrap; }
 .bar { height: 4px; border-radius: 2px; background: var(--track); overflow: hidden; }
 .bar i { display: block; height: 100%; background: var(--accent); transform-origin: left; scale: 0 1; transition: scale 0.4s; }
