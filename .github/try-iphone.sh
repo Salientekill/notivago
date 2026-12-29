@@ -59,10 +59,11 @@ xcrun simctl io "$phone" screenshot shots/3-alert.png
 
 requests() { grep -c "asked Status" "$work/laptop.log" || true; }
 more_than() { [ "$(requests)" -gt "$1" ]; }
-# More than once: coming back has failed on one run and passed on another.
-for round in 1 2 3; do
+# Coming back once failed, after 48 s away, and iOS does more to an app the
+# longer it is away: so for different times, in seconds.
+for away in 15 50 120 50 15 90; do
   xcrun simctl launch "$phone" com.apple.mobilesafari
-  sleep 15
+  sleep $away
   asked=$(requests)
   before=$(jq .state_at "$folder/laptop.json")
   start
@@ -70,7 +71,7 @@ for round in 1 2 3; do
   until more_than "$asked"; do
     left=$((left - 1))
     if [ $left -eq 0 ]; then
-      echo "FAILED: back on screen (round $round), the app did not ask again in 20 s"
+      echo "FAILED: back on screen (after $away s away), the app did not ask again in 20 s"
       uptime
       xcrun simctl io "$phone" screenshot shots/failed.png
       # Slow or stuck? It fails either way, but the fix is not the same.
@@ -83,7 +84,7 @@ for round in 1 2 3; do
     fi
     sleep 1
   done
-  echo "ok: back on screen (round $round), the app asked again with $left s to spare"
+  echo "ok: back on screen (after $away s away), the app asked again with $left s to spare"
   wait_for 20 "and got the answer" memory ".state_at > $before"
 done
 memory '[.history[].kind] | index("lost") == null' && echo "ok: no false loss of contact"
